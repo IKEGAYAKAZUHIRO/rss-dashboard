@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-05 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">下野新聞デジタル</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/soon/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0b99404287a8307b0eeb283b4df691a9c1597aee?source=rss" target="_blank" rel="noopener">新年飾る伝統　栃木県塩谷町の工場でしめ飾り作りがピーク(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 20:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a72d782f72f32544219bfaaeae4e8c4a650b098c?source=rss" target="_blank" rel="noopener">小山市に大仁田厚が降臨、電流爆破デスマッチも　6日にイーグルプロレス35周年記念大会(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 15:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/15f4b0204415471418764627e0e630ab1b616654?source=rss" target="_blank" rel="noopener">日本庭園も冬支度　栃木県中央公園で「雪つり」作業始まる　宇都宮(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 19:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cf3bb7207b6076f550d6af4c3cb03107ffdf8b50?source=rss" target="_blank" rel="noopener">70万個の電球が冬の夜彩る　栃木・下野のグリムの森でイルミネーション(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 21:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3258b2c4c0b7893585f407504275ef5bb7267bf3?source=rss" target="_blank" rel="noopener">「初陣勝ちたい」栃木ホンダヒート・山下が開幕へ意気込み　リーチ・マイケルも登場　ラグビーリーグワン(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 18:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/477a1f9947e933de88ee7ff900fbc2d3e1f98743?source=rss" target="_blank" rel="noopener">水の中からメリークリスマス！　栃木・大田原のなかがわ水遊で「サンタの水中散歩」(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 19:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/59e67886f5da55bcd331166215fb30e49feb393f?source=rss" target="_blank" rel="noopener">黄金色のじゅうたん路面彩る　栃木県でLRTとイチョウが競演(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 20:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1c3b333cf6229a063dd83176c42bdf807445608b?source=rss" target="_blank" rel="noopener">「宇都宮劇場」でこけら落とし　塩谷の「船生かぶき村」　踊りや芝居で華やかに門出祝う(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 19:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9730a7597154f8ab81e57dbc95c4edf2e35095aa?source=rss" target="_blank" rel="noopener">寒風にも負けず、八溝路を快走　栃木県・那須烏山マラソンに1000人超(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 19:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8c17de1823b040a6809020346befc762b413138f?source=rss" target="_blank" rel="noopener">渡辺貞夫さん活動75周年、宇都宮で記念コンサート　サックスの音色で聴衆魅了(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 20:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a1048ec27bd3e5eb320ded3f3b56f97cb2537651?source=rss" target="_blank" rel="noopener">白銀のゲレンデ、スピードに乗って　栃木県那須塩原「ハンターマウンテン」営業開始(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 19:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b8dc1942510bcd6fe24bc2937b84dcc0699ba2ea?source=rss" target="_blank" rel="noopener">寒さで増す甘み　栃木・那須塩原で大根干し始まる(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ff348b29fc42f4a9ac21772a72ef8a7da40db5cf?source=rss" target="_blank" rel="noopener">「恋するいちご」白の希少種×とちおとめで紅白に　東武宇都宮で28日発売、200箱限定(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/147e64a628893356da289de7b551810bbe4e74de?source=rss" target="_blank" rel="noopener">栃木県足利・鑁阿寺の大イチョウ、黄金色に輝く　樹齢550～600年の天然記念物(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cd512d30966625f0ecc319b28ac8bc03fe0c47a3?source=rss" target="_blank" rel="noopener">「孤独のグルメ」ロケ地の宇都宮の居酒屋がギャラリーに　29日、市内の名店紹介　ゆかりの品々も(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 19:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/10f0633637eb5fa297d5d5743f5ee2f7845c69fc?source=rss" target="_blank" rel="noopener">朝焼け染まるヨシ原、白い富士遠望　栃木県小山・渡良瀬遊水地(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/592b3f1861910417838fb83fbb545d749b939b7f?source=rss" target="_blank" rel="noopener">熱気球が茂木町の秋空を彩る　日本選手権プレ大会で24機(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-23 18:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fc070dc3ae46591cf1ff07f69c4891812b48e1da?source=rss" target="_blank" rel="noopener">真岡市の大前神社で紅葉見頃　参道の色づき鮮やか(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-23 17:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cc30f9fc649d8fb6cdd2b5e284f555290a5433f3?source=rss" target="_blank" rel="noopener">子どもたちが夢持つきっかけに　サッカー女子元日本代表・鮫島さん、宇都宮で初イベント(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-22 20:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bb853b8c3f1fa9fe3c3830fff8c0f7c1481aba12?source=rss" target="_blank" rel="noopener">ゲレンデ白く染め上げて　栃木県那須塩原「ハンターマウンテン」でオープン向け整備本格化(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-22 19:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c3a09d5fec166fe6c8fe4d31598f298d836ca25f?source=rss" target="_blank" rel="noopener">栃木・那須烏山市で豚熱発生　選択的殺処分適用へ(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 21:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/19e2475c65fb18e505ea4b2273ec027682bb7798?source=rss" target="_blank" rel="noopener">栃木・益子町の円通寺で紅葉見頃　色づくモミジ、鮮やかに彩る(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 20:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/357b7fe61716cbb295dd0885f0ca59e9d6dd2acf?source=rss" target="_blank" rel="noopener">青空に映える黄金色　壬生・獨協医大病院のイチョウ並木が色づく(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f37de0ee01e8f33218c20ebccce31c67e78e8cfd?source=rss" target="_blank" rel="noopener">宇都宮でスケボー国際大会始まる　栃木県初開催、コースに大谷石や竹も　トップ選手ら登場(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7ede4bf9e5b4de155ad9ea5f55c2394bdf0e990c?source=rss" target="_blank" rel="noopener">栃木県都を彩る「うつのみやイルミネーション」開幕　オリオン通りや釜川沿い、きらめく街並み(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-19 21:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/aebd1a848b3df9c06a37e5439ecc76b40d6188db?source=rss" target="_blank" rel="noopener">スタッドレスタイヤ早めの装備を　日光霧降スケートセンターで試乗会　ブリヂストンタイヤ栃木販売(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-19 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/52a9710857661e41974f8d10c971d30a7d98e6a9?source=rss" target="_blank" rel="noopener">栃木県真岡・井頭公園で紅葉見頃　雨上がり、水滴に輝く錦秋(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-18 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5d7d968bc5eeff0fe4378d1a2a20102059775c72?source=rss" target="_blank" rel="noopener">生活に彩りを　真っ赤に色づくポインセチア、栃木県で出荷が最盛期(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-17 20:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1260e949d88e634be88e926056c46bdb755e5633?source=rss" target="_blank" rel="noopener">夕闇に浮かぶ大イチョウ　栃木・さくら市の今宮神社で見頃(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-16 21:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4eef1f521a94615931769a96022cdaa8b8b09d83?source=rss" target="_blank" rel="noopener">宇都宮市大通りでディズニーパレード　「12万人」が夢の時間共有　ミッキーなど人気キャラ登場(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-15 19:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ea8692b9a56dee71e836a90d3652354ca2a6454d?source=rss" target="_blank" rel="noopener">「一粒でも残してはならん」　日光・生岡神社で子供強飯式、小学生が堂々の口上(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-15 17:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b860bfdc0c37213f7ebf108124634c16f3896633?source=rss" target="_blank" rel="noopener">「とちぎ秋まつり」が開幕　栃木市中心部で人形山車巡行　荘厳、華麗に観客魅了(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-15 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/72ec0bd1846931ef007825c41de3f4a7d2d55578?source=rss" target="_blank" rel="noopener">奥日光・華厳の滝でライトアップ始まる　幻想的に浮かび上がる名瀑(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-14 20:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e7b4fd81164390ea3b71b479d61fad1474b1d949?source=rss" target="_blank" rel="noopener">栃木県足利のココ・ファームで収穫祭　15日まで　ブドウ畑で出来たてワイン堪能(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-14 19:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9492e2d6ac0a6816cb1866ac8380af10c1972c54?source=rss" target="_blank" rel="noopener">栃木は佐野日大が４年ぶりV　全国高校サッカー(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-14 14:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d9baaaf403f2fd04e046210a1d25c854a6db040a?source=rss" target="_blank" rel="noopener">まちなか寺社に幻想の光　栃木県の佐野厄よけ大師・朝日森天満宮でライトアップ(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-14 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/63c46a496a6ea0d3c2f3888a12904833efd914ac?source=rss" target="_blank" rel="noopener">スケボー国際大会、栃木県・アークタウン宇都宮で16日開幕　特設コース設営着々(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-13 21:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/468e6dddaa4f30e55cab13f54a1c159f81119106?source=rss" target="_blank" rel="noopener">色づく秋、陽光に照らされ　栃木県那須烏山「太平寺」で紅葉見頃(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-12 19:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6acea3754143b55b86ca65bcb97bc19e7782a26d?source=rss" target="_blank" rel="noopener">栃木県内各地で冷え込み　11地点で今季最低気温、5地点で氷点下(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-11 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7ecc684c8c176066b7a271304cf6ccc70720c258?source=rss" target="_blank" rel="noopener">栃木・那須塩原の「紅の吊橋」周辺で紅葉ピーク　夜間ライトアップで幻想的空間に(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-11 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/de5898f9c55d5970ce0f9aa507251e34fc5209bf?source=rss" target="_blank" rel="noopener">秋深まり風情醸す　栃木県・鹿沼の古峯神社で紅葉が最盛期(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-09 20:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e6d9664b2496ed20957a88f16771e4f44d9ec3e1?source=rss" target="_blank" rel="noopener">400年の歴史体感　日光杉並木ウォークに110人、クイズにも挑戦(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-07 19:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/690ef05515c03869fb608870ffd65f4fb8cfdcbb?source=rss" target="_blank" rel="noopener">冬到来、境内に白煙　日光二荒山神社中宮祠で「落ち葉たき」　(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-07 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/461ff3f45abcfd6813ec319795c3aa83d65fe225?source=rss" target="_blank" rel="noopener">秋晴れ映えるミカン　栃木・那須烏山で園児が収穫(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-06 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/76aadc65aa867861ec19f94a64935fbd274922a9?source=rss" target="_blank" rel="noopener">世界遺産「日光の社寺」で試験点灯　6日から「ライトアップNIKKO」(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-05 21:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7cb5f51768f05e04952592ed9daf07bd872fdc9a?source=rss" target="_blank" rel="noopener">栃木・日塩もみじラインで紅葉見頃　車窓から眺める沿道、赤やオレンジ色に彩り(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-04 20:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b4c616512fdffe717e408e9df616a44e02e1730b?source=rss" target="_blank" rel="noopener">春高バレー栃木県予選、真岡女子が初優勝　男子は足利大付が8年連続で頂点に(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-03 21:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/10fe7a65e41548a78868c60e2024b574f30d21c7?source=rss" target="_blank" rel="noopener">栃木県のプロスポーツ9団体が日環アリーナに集合、「応援フェスタ」開催　チームの魅力を発信(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-03 20:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/eecfc44f5cc85a90a253971a51a718df575d3a31?source=rss" target="_blank" rel="noopener">犯罪被害者に支援を　月間周知へ栃木県庁昭和館と宇都宮タワーをライトアップ(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-02 20:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b275ee40e1c3dff00956ed2f08c170b8919b71b4?source=rss" target="_blank" rel="noopener">栃木・大田原特産トウガラシ「栃木三鷹」が収穫シーズン　辛み強く、真っ赤に上出来(下野新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-01 19:30</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-05 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">東愛知新聞</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/hiaichi/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/93c5ffa08ff6b045d9efbddd0133c2bc72884796?source=rss" target="_blank" rel="noopener">VIVANTに豊橋ロケ映像(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 08:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ae190e19a8498c438511691c421ab0ffb7e7be5a?source=rss" target="_blank" rel="noopener">豊橋署が告発状受理　市長選の法定ビラ問題で(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 08:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c386f811ee84a87f31f2510a23ca2a043593d35c?source=rss" target="_blank" rel="noopener">養鶉農協とJAが経営再建支援などを市に要望　豊橋の鳥インフルで(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 08:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cf691f46d4734a31a7cbdad56e73c41b03d1da5c?source=rss" target="_blank" rel="noopener">「信長の野望・飛翔」予約販売　関谷醸造(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 08:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/191adf0835718b3d82751c359169b613417656a9?source=rss" target="_blank" rel="noopener">未利用の温室で珪藻を大量培養へ　豊橋技科大(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 09:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7c186eedd610d762a690f9e7c7f53ab0cd29c541?source=rss" target="_blank" rel="noopener">【速報】愛知県豊橋市で鳥インフルエンザ2例目か(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 08:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ff9c2204c5fcb0d65537ad88dedab90030bccbf0?source=rss" target="_blank" rel="noopener">「マケイン」で東三河活性化を(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 08:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3c4888a02c38e7588076fc7984bb44eaa506337e?source=rss" target="_blank" rel="noopener">松平健さんが交通安全イベントに登場　イオンモール豊川で(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 08:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/42656a72a9f7a0967fffc914f386b0bbc7796f88?source=rss" target="_blank" rel="noopener">コラム集「豊橋ZINE」好調　豊川堂発行(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 08:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3bf217555b0ff88e85e058a2550928b116fb0a6f?source=rss" target="_blank" rel="noopener">みなし上下分離方式に移行　名鉄西蒲線(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 07:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8f7f8cd51a74dcbf421e3856fcb1161a7955ae30?source=rss" target="_blank" rel="noopener">田原市にシジュウカラガン　迷鳥か東三河での目撃例は初(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3aa480b6f5fd36db32eb7bd0b8c7bccc7588b0cb?source=rss" target="_blank" rel="noopener">虹コンの尾林さんが一日警察署長(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 09:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/71426b2c8b797236b3d25c3112d603685345c56a?source=rss" target="_blank" rel="noopener">御開帳に約240万人　豊川稲荷(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 08:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3c10ea440182a2eb9f8da3b9e5de83d041ee56e0?source=rss" target="_blank" rel="noopener">大迫力!!　墨絵のキングギドラ　豊川稲荷で西本さん描く(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-23 08:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9f04e363047e3a3e0ceeaef5d8a90794f0481a76?source=rss" target="_blank" rel="noopener">【速報】豊橋で鳥インフルか(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-22 22:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/05e814f2ee58d98974e8e3f12fc02c8b5a7794f0?source=rss" target="_blank" rel="noopener">豊川稲荷で御開帳仕様の秋季例大祭(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-22 08:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0e06f6116b1e0a9a224b7058841291edc23cd4c0?source=rss" target="_blank" rel="noopener">豊橋駅前の「スペースシャトル」取り壊し確定(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 08:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3483de539be0c968afda09df4cd89a93563577ec?source=rss" target="_blank" rel="noopener">名鉄西蒲線の昨年度経常損失は10億円超(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 08:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0795efedf59125070c904a2e557a216506084c63?source=rss" target="_blank" rel="noopener">クルーズ船「三井オーシャンサクラ」蒲郡に初寄港(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-19 08:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e2b2b49618906ec114082738b455b90a8d1e2003?source=rss" target="_blank" rel="noopener">アイデアコンで最優秀　豊川工科の生徒(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-18 08:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5a7d385d809e3e433b1a8398933d5086f66ce98d?source=rss" target="_blank" rel="noopener">「オハツキイチョウ」は中生代からの先祖返り(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-17 08:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3a102b9a33a5c24ba68a1542175c21c699d3dd65?source=rss" target="_blank" rel="noopener">さようなら　豊橋駅前のスペースシャトル(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-16 10:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6dafaeefe133646e7196c27c7f9e57a33975787e?source=rss" target="_blank" rel="noopener">「マツケン」コラボに大興奮　蒲郡のラグナシア(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-15 17:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5a77567c244ccb688cc66d92e80235f3274afd65?source=rss" target="_blank" rel="noopener">野積み廃プラ問題で刑事告発　豊橋署へ不法投棄の容疑で(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-14 08:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9b0d5d8ca199f94b59c1196c21fee3ef085fefdc?source=rss" target="_blank" rel="noopener">オンラインで村内公共蔵書情報を検索可能に　図書館のない豊根村(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-13 10:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c0a600e8fcb80fe1542778cb0abb6431bc1acb07?source=rss" target="_blank" rel="noopener">300株のツワブキ見頃　豊橋の松音寺(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-12 08:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e024f6bab1413b19ef89bb2717d1f51d80032c79?source=rss" target="_blank" rel="noopener">全日本ホテル連盟が豊橋でタウンミーティング(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-11 08:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9ac7e5392b673910c17328af9f8b320e97c48f72?source=rss" target="_blank" rel="noopener">豊川市が稲荷公園リニューアル(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-10 09:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cfee241e64b6ac1704e33bc5d19a86c943dd40f2?source=rss" target="_blank" rel="noopener">豊橋で映画「二宮金次郎」上映(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-10 09:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5ebfa9c82101dee841934096fa37aa28e8f02ff2?source=rss" target="_blank" rel="noopener">圧巻の手筒放揚　豊橋炎の祭典(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-08 08:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cdf9cebd5f42788fe44d837cfa24372d8595464d?source=rss" target="_blank" rel="noopener">豊橋市議会が初の政倫審　諸井市議のチラシ内容巡り(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-07 08:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/50ea5e6eb14576612498b38271abc48934564cbf?source=rss" target="_blank" rel="noopener">「生活道路は30㌔以下」　施行前後の変化を豊橋市が独自調査(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-07 08:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8f02de700d94d952c2dfd1f12cb52c8c2dea4207?source=rss" target="_blank" rel="noopener">豊橋鉄道が少人数限定のプレミアム録音ツアー開催へ(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-06 08:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/23df565b5865ec9975205d279b98eebf2d527278?source=rss" target="_blank" rel="noopener">規格外で「みかんソルベ」　蒲郡市グルメプロジェクト(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-05 08:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0c6230a7e0ac4515b05ed7570ae338eec80e9e55?source=rss" target="_blank" rel="noopener">72年ぶり御開帳の豊川稲荷でさまざまな動き(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-04 07:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7ead3ca10b273b85d485ff6d39aa886fbee5b962?source=rss" target="_blank" rel="noopener">72年ぶり御開帳で人の波　豊川稲荷(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-02 08:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a61ebe3b692b760c470b94e27cc71645146f1956?source=rss" target="_blank" rel="noopener">圧巻の1万2000人の総踊り　豊橋まつり開幕(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-01 07:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2d762812e605f31bbb174406e01927b1ac966532?source=rss" target="_blank" rel="noopener">豊橋技科大開学50周年記念式典(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-31 08:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0b6f52a10e46c1216bf62cdda58b1b504a03e7a8?source=rss" target="_blank" rel="noopener">希少がんと闘う高校教諭に生徒が寄せ書き　愛知(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-30 09:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8fc06c5dc7d86eb38b36edfe7cd2debb6cd4686d?source=rss" target="_blank" rel="noopener">安心できる豊橋市政へ　長坂市長が就任2年振り返る(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-29 08:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1a03fe754d571f5fcc32d032b7fa734abd5756ab?source=rss" target="_blank" rel="noopener">温泉むすめと名鉄西蒲線がコラボ(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-28 08:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/70f7a3edda94282fcee9597d9a559ce6cc0e4cb1?source=rss" target="_blank" rel="noopener">新城市の熊　15日以降は姿見せず(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-27 13:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/26bcf343578edf29ebbbbb282588716b2b783a1a?source=rss" target="_blank" rel="noopener">ボイメンが自転車の交通安全呼びかけ　豊橋工科高でハイスクールツアー(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-21 09:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9bd0f6a2294d241dbef822784adb749dedd843f0?source=rss" target="_blank" rel="noopener">激写！　3匹のカマキリ(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-20 10:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/314cb7145f0c0a3920835a34f3788dfe5ac7333e?source=rss" target="_blank" rel="noopener">のんほいパークでプレミアムツアー「KEEP OUT」(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-19 08:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e6d062b4550a3c74e53e72528684f72d4e0447e3?source=rss" target="_blank" rel="noopener">熊捕獲用のおり設置　愛知県新城市(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-18 07:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fbce198930fa79bd2c599456e70b5354614f8946?source=rss" target="_blank" rel="noopener">豊橋市美術博物館で10月17日から「かがくいひろしの世界展」(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-17 08:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/63471ae76b48b5f4a7d4bb82797c31172d6188ca?source=rss" target="_blank" rel="noopener">「いなりん」の行事盛り上げて　ご当地キャラをヘアバンドに(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-16 09:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/96c50c98aa4599cf7a69725847b8a059d7386343?source=rss" target="_blank" rel="noopener">「豊橋カフェDONコンテスト」のグランプリに青木さんの「錦爽どりと次郎柿の彩りヘルシー油淋鶏Don」(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-15 08:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7d04cc58d111e723cada73f6516fc99f911ac562?source=rss" target="_blank" rel="noopener">ブロンズの「釈迦苦行僧」を豊川稲荷へ寄贈　豊川市の宇都宮工業(東愛知新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-15 08:30</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

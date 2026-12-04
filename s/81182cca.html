@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-05 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">日本海新聞</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/nihonkai/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7dbf020719004ef7f69273243f092fe8342e1bba?source=rss" target="_blank" rel="noopener">チェーン店カラオケまねきねこ鳥取安長店　開店(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 08:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/63d0edd21f87d9ef86ea3f51cd3e0c6dff00e0f7?source=rss" target="_blank" rel="noopener">妖怪もクリスマス準備　水木ロード影絵(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 08:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0df8512d1f277674296b875c7ffccc06b8d22e95?source=rss" target="_blank" rel="noopener">病院ボランティアが竹灯籠でイルミネーション　鳥大病院(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 07:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/527abbd377d017ad661e5b2f84e4e536001609b6?source=rss" target="_blank" rel="noopener">山里包む幻想雲海　日野・明地峠(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 07:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7edd7e492f8cd3208d924a9c36f3ea195a6c6b16?source=rss" target="_blank" rel="noopener">ご当地パン絡めた駄じゃれで交通安全啓発　鳥取県警がマイフライとコラボ(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 11:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/21dd171a758053167af5a91dda1ad862421485b8?source=rss" target="_blank" rel="noopener">オシドリ続々飛来　800羽超　日野町(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 08:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3ace89083bb64a30a30362076b6d8ed81bc4aa86?source=rss" target="_blank" rel="noopener">TOTTORIロゴがVIVANTカラーに　JR鳥取駅前(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 08:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/79c9e3363637ba8681b4d3b0e52bbe39f4532d3d?source=rss" target="_blank" rel="noopener">作品と妖怪、次世代へ　水木さん命日　記念館で献花式(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 08:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9f0b7f42183d9ca971c027b8dc230dbeef00150c?source=rss" target="_blank" rel="noopener">桐生選手のかけっこ教室　小学生100人が走り学ぶ　鳥取市(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 07:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1b443909d5f6840389779ffbc632485bb9e69324?source=rss" target="_blank" rel="noopener">旧国鉄倉吉線廃線跡で枕木交換作業　参加の鉄道ファンら「貴重な体験」(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 07:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4945c1cc557f4949bb17e4d3cebfff62dc6dbb07?source=rss" target="_blank" rel="noopener">白ネギの天ぷらで乾杯!　JA鳥取中央が秋冬白ネギ出発式　販売額4億円超え目指す(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 13:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1982d411f1ccf1388308c558c41512b3415efc6a?source=rss" target="_blank" rel="noopener">うま味たっぷり「イワシ・ツー・ユー」　煮干し作るイワシの煮汁再利用　境港市と米子市の企業が商品化へ(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 13:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/929f66341a731e17977176eecd8ddbdb34403992?source=rss" target="_blank" rel="noopener">火災風車の撤去工事始まる　燃えた機械室のつり降ろしは12月中旬ごろ　琴浦町(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 08:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e6a74aa769d9423fce55a20db18057fd62c6bf04?source=rss" target="_blank" rel="noopener">幻想イルミでにぎわい創出　米子駅前通りで12月11日から初実施(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 08:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/eb4b5b624247c9652737e3705148dbc4c124b97f?source=rss" target="_blank" rel="noopener">コロナ禍で縮小した地域の活動をもり立てよう　伯耆町で「にぎやか紅白歌合戦」　来年1月開催(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7d8a485cba3639a185affde3df3a59b6d36014cd?source=rss" target="_blank" rel="noopener">日本の原風景楽しみ中国山地縦断　三朝町から岡山県鏡野町まで歩く「三朝トレイル」(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bda50942275750a99bfdaa998193ea3f6daf9c54?source=rss" target="_blank" rel="noopener">伯州美人の出荷始まる　鳥取県西部特産白ネギ(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 08:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3fa7bb1e8241eb7c05b874a7fef7289f4da0fbec?source=rss" target="_blank" rel="noopener">鳥取県内の小学生に1日リフト無料を　大山町　新体制の大山マウンテンリゾートで(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 08:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ea3264d38b08a763211ee779f20081dea5f76a13?source=rss" target="_blank" rel="noopener">繊細な人形遣い観客感嘆　智頭で新田人形浄瑠璃相生文楽上演会(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 08:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9ce70552dd33bf35e4ee65b09d6c9d0df6c07765?source=rss" target="_blank" rel="noopener">中海照らす神秘の光　松江・枕木山からダイヤモンド大山(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 08:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f515d7b7edb48519a6055d3629046a0443441dce?source=rss" target="_blank" rel="noopener">鳥取の仕事を知ろう　中高生がIT企業の職業体験(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-23 13:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5fbda522e57acc411e2feeb4ee56fd794627610f?source=rss" target="_blank" rel="noopener">妖怪なりきり夜の街練り歩く　白壁土蔵群で倉吉百鬼夜行(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-23 13:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b71296970d79ba6a45911b0c4e3f394d576440b2?source=rss" target="_blank" rel="noopener">鳥取砂丘イリュージョン始まる　青の光が夜の砂丘を幻想的に照らす(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-22 16:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/318db7392cb53791022ab286f3979c2f5ec8fe61?source=rss" target="_blank" rel="noopener">感謝の気持ちで若桜号ピカピカに　若桜鉄道で初の車両清掃ボランティアイベント　地元住民ら20人心込め(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-22 16:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e9992d031e1b9ead15f9806827f2c1c867d4e64f?source=rss" target="_blank" rel="noopener">鳥取県内「ブルッ」　各地で今季最低気温(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 14:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3a3825a27e2081f4cf20ec1461dc90bc4dbbe782?source=rss" target="_blank" rel="noopener">伝統の新巻きザケづくり　境港総合技術高で最盛期(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 14:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9ff2c6ed9ea556dd990e2ea062bd66c2e587cfac?source=rss" target="_blank" rel="noopener">海外勢初、韓国の研究チームが鳥取砂丘「ルナテラス」で月面探査用ローバー実証実験(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 08:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e7c009564c3d85dfeb382022278d59517f6caf7d?source=rss" target="_blank" rel="noopener">初の町外出店、買い物客にぎわう　智頭農林高「ちのりんショップ」(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 08:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d4068279430f2214030c15d25ce88f51efeaf2ea?source=rss" target="_blank" rel="noopener">実りに感謝　鳥取・木乃実神社で秋の祭礼(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-19 08:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/19322aa3057bb108d86a824f7998d83f0cd38748?source=rss" target="_blank" rel="noopener">個性詰まった器ずらり　とっとり陶窯展開幕　23日まで(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-19 08:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/21f0631aac63df2744ce24ce1212f6e8adace39a?source=rss" target="_blank" rel="noopener">ハワイとの姉妹都市交流30周年で記念給食　湯梨浜町の4小中学校(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-18 08:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bb42e97b57dd92afe37c33c7d1a70b544b874e31?source=rss" target="_blank" rel="noopener">マヂカルラブリーらが鳥取の松葉ガニ、おいしさPR　都内で発表会(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-18 08:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7d1eca4328f621574dcb56527e9388d3a57bf18e?source=rss" target="_blank" rel="noopener">乗車体験通じ乗り物魅力再発見　米子で公共交通フェスタ(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-17 08:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5c8bd375ba211a362088c872b9aa2acd9be6d056?source=rss" target="_blank" rel="noopener">品質確認、大きさで箱詰め　県西部産ニンジン選果始まる(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-17 08:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f8129cda8b1230e0273e7f298ba6365e8bc94d29?source=rss" target="_blank" rel="noopener">初開催の「岩美ウェルカニ祭り」盛況　「カニの町」岩美町をPR(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-16 21:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e46bcba568ae2ff1ab84dd6f50970b361670d4b2?source=rss" target="_blank" rel="noopener">元日本代表がバレーボール教室　バレーボール大会前に士気高める(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-16 07:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0a59e1d5713be71774f666970eee7e84c8e1484d?source=rss" target="_blank" rel="noopener">鳥取岡山両県の縁をつなぐ菊桜復活へ　両県関係者らが鳥取市久松公園に植樹(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-16 07:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6057710cc63d6113b524b522a5ae56c7d49050a8?source=rss" target="_blank" rel="noopener">とっとり共生の森「海潮音の森」でクロマツ保全活動　新日本海新聞社とNCN社員ら(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-15 14:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9b6182a6a1282ef65edfee42d9d412829e78add8?source=rss" target="_blank" rel="noopener">あかね色、晩秋告げる　豊岡・安国寺(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-14 13:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/13d5d1c38452b9d0c95bedda23e95b1ca1502f0d?source=rss" target="_blank" rel="noopener">秋色庭園を散策　石谷家住宅「秋まつり」特別公開始まる(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-14 13:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1b6d5f232458498934cf4fd2c45716b48bdba231?source=rss" target="_blank" rel="noopener">100万球、和と融合　花回廊イルミ14日開幕(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-13 08:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/89e3fb6017ce4ac906ddce723fe1851b3ca46295?source=rss" target="_blank" rel="noopener">米子城ラーメン第3弾　秋彩ラーメン16日から販売(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-13 08:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/71ba8abfde0748a1205559858ad2ea297c2e9024?source=rss" target="_blank" rel="noopener">「倉吉に人来なくなる」　グルメイベント問題　風評被害の懸念広がる(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-12 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/39c553d0894fce2cce0bb7309986c3a12a8a1c9c?source=rss" target="_blank" rel="noopener">厳しい寒さに備えて冬の身支度　米子市・湊山公園のソテツこも巻き　(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-12 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b902d09bef773bf8e7f567a45434dbe2fbeed123?source=rss" target="_blank" rel="noopener">ねばりっこの出荷本格化　今年も上々の出来栄え　台湾へも出荷(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-11 08:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/590726b85625acb2292ceeb42bf19f8e7731c5ab?source=rss" target="_blank" rel="noopener">詐欺対策アプリの実証実験開始　AIで利用者監視し詐欺被害から遠ざける(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-11 08:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f6206da133cfdb116fa1e3fd7458d18b0b199667?source=rss" target="_blank" rel="noopener">ルナテラスで新型パジェロ走行試験　市販車開発での活用は初(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-10 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b7441406b14a988d59c7294130efc3e1b4de68a7?source=rss" target="_blank" rel="noopener">最優秀賞に野嶋さん（倉吉北高）考案の「ふっくら大豆と牛肉のライスコロッケ」　三朝神倉大豆料理コン(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-10 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/be769a9af979868bb9349f5da924f9aa4508c3f3?source=rss" target="_blank" rel="noopener">眠る歴代藩主への参道、一夜限りの光で染め　鳥取市・池田家墓所「燈籠会」(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-07 23:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2fdf9b9380d721502b0566d9e53213cb59be8852?source=rss" target="_blank" rel="noopener">立冬の大山で初冠雪　紅葉と雪化粧のコントラスト(日本海新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-07 23:00</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

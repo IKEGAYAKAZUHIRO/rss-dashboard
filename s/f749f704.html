@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-05 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">RKB毎日放送</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/rkbv/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/863e560fbf799ed9bae5ad45535b8b7ab87de1de?source=rss" target="_blank" rel="noopener">【倒産】全国の医療機関向けに事業を展開も…営業活動が縮小し大手参入で競合が激化　医療関連のシステム販売会社が破産開始決定【東京商工リサーチ】(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a79ce3af61cf41437b6e39116834a92ec8e1bfe6?source=rss" target="_blank" rel="noopener">メタバース事業への出資を無登録で勧誘か　金商法違反の疑いで会社役員の男ら男女7人を逮捕(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 05:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c7b5fcb995c131ff2445f4fd2ac28423c0ea4d6d?source=rss" target="_blank" rel="noopener">ホークス周東が”一日工場長”に　「素晴らしいの一言」最新ミニバン試乗も(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 00:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7551029ea11a247003e54678cf18e937e87d690a?source=rss" target="_blank" rel="noopener">「保険金の払い戻しがあります」市役所職員を名乗る電話　80代女性からだまし取ったキャッシュカードで100万円引き出した疑い　31歳の男を逮捕　佐賀・武雄市(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 22:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/41bf5af0a0ce59e1ca7ee0bb1e1e147f20286d4e?source=rss" target="_blank" rel="noopener">不自然な場所で列車を乗り換える男を鉄道警察隊が追跡→女性捜査員に痴漢か　66歳アルバイトの男逮捕(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 21:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a3a2dd11a409bd532fdc1904eec3dbe0d2f56b36?source=rss" target="_blank" rel="noopener">歴代最長の4期16年を務めた福岡市・高島市長　在任中の取り組みと成果は?初出馬ではアントニオ猪木氏から激励ビンタも(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 19:48</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f136d7d515fe35596e31678a1cc9da955575fbcc?source=rss" target="_blank" rel="noopener">福岡・高島市長が番組スタジオで&#34;記者会見&#34;　4期16年の思いと今後を語る　都道府県知事は?国会議員は?「少なくとも…」(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 19:48</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/827e04304b28f14f19e57798f0a0628f5412601e?source=rss" target="_blank" rel="noopener">福岡・高島市長「日本一幸せな市長」職員を前に退任のあいさつ　再選挙で7日からは市長不在・副市長が代理(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 19:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/85c5ce0bef3a1b358163ddf82ed12665e154c92d?source=rss" target="_blank" rel="noopener">【福岡県議会】「高額な海外視察」問題で「高額な宿泊費隠し」の疑い　旅行業者にうその書類作成を依頼し公文書偽造が常態化か(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 19:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5273a60b0d4e7e9f52a08001bb7e66c838eb14dd?source=rss" target="_blank" rel="noopener">【福岡県議会】ついに&#34;ドン&#34;蔵内氏を21日に金銭授受疑惑について証人尋問へ　「高額な海外視察」では全議員にアンケート実施(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 18:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/672cc08d3dd1d2c3f2e2a133b4121f379c225d65?source=rss" target="_blank" rel="noopener">「泣いていい、周りの大人に救いを求めろ、救いは必ずくる」大人への不信感が多い少年院で”夜回り先生”が訴えたこと　福岡(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 18:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/73db7fd58d2044dcc8391e30f39b1dff63bc81ad?source=rss" target="_blank" rel="noopener">【バレー・SAGA久光スプリングス】将来のエース候補・忠願寺莉桜選手が新加入「少しでも早くチームに貢献できる選手になれるよう…」(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 17:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f42ec25e84a8916db9acf8b4bfc8eced3c28cdd8?source=rss" target="_blank" rel="noopener">熊本地震の義援金　9700万円超に　福岡市が発表(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 16:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a437b9e6f4b9b39178b6b244e309d42c526a6851?source=rss" target="_blank" rel="noopener">「お客さんに笑顔を」出会えたらラッキー!600台中わずか7台　幸せを呼ぶサンタタクシー運行開始　ドライバーもサンタ衣装(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 16:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2ffb2858865a162842ca5cf36516355bfb3c0408?source=rss" target="_blank" rel="noopener">【倍増!ソフトバンク】上茶谷大河投手が推定6200万円でサイン「このポジションでこんなに上がるのは…」2度目の契約更改(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 16:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/176eaba95ea669b4b1d450ceb3108882fe089ebe?source=rss" target="_blank" rel="noopener">麻生コンクリート工業　計画と異なる生コンを2024年運用開始の福岡空港の管制塔建設現場に出荷(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 15:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1a32d0c1fb71f064e340e143634f93c351c48c5f?source=rss" target="_blank" rel="noopener">【ソフトバンク】捕手と外野手「両方で勝負」 谷川原健太は来季も複数ポジションで　自主トレは栗原と(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 15:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f16295f2667535683de4b1351fdfbb762a87791c?source=rss" target="_blank" rel="noopener">【ソフトバンク】キャッチャー海野隆司が振り返る今シーズン…「祐大がきた」来季は背番号12で決意新たに(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 13:28</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/20903005bc06926167cff61ebdaa433ee97269d6?source=rss" target="_blank" rel="noopener">警察による免許証不正取り扱い問題　福岡県警でも古い免許証が交通部門から警備部門に引き渡し「詳細は調査中」(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 13:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1cbb4909504b5608f0df095e99fed0b3a66e5e7c?source=rss" target="_blank" rel="noopener">【ほっこり】落ち葉のじゅうたんに”ハート”出現　師走の朝に思わず笑顔　福岡・舞鶴公園(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 12:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7fb8de8f9eb31cf419a920486cbd8c97227e738c?source=rss" target="_blank" rel="noopener">高島市長「日本一幸せな市長」職員を前に退任の挨拶　再選挙で7日からは市長不在に　光山副市長が代理(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 12:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e512001a441ec660720d261cb58418308c022742?source=rss" target="_blank" rel="noopener">「忘れてはいけない」医師・中村哲さん死去から7年　アフガニスタンでの人道支援を紹介する展示や献花台　福岡県大牟田市(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 11:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/195a76ea946f1387378411a94df9bd05997eee0b?source=rss" target="_blank" rel="noopener">【福岡県議会】&#34;高額な海外視察&#34;公文書偽造が常態化か　宿泊費や飲食代を航空券代などに含める　警察が捜査(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 11:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/63d67f052a5b48fa09b791fdcfbcf5b27d317dc8?source=rss" target="_blank" rel="noopener">「体の中に酒が入っている感覚があった」酒酔い運転の疑いで57歳の会社員を現行犯逮捕(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 08:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d6de07cce698cb488905928f14d2329f44cd3890?source=rss" target="_blank" rel="noopener">【倒産】イタリアンバル経営→ライブチャット事業展開した会社が破産開始決定　負債総額は5913万円【東京商工リサーチ】(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ec1c6ffc8fef8f9fd2fecc8db59bdadff0fcd7ab?source=rss" target="_blank" rel="noopener">暴力団の排除や飲酒運転撲滅を訴える「博多安全安心決起パレード」開催(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 06:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/592a95d70afb2c72523175915d897f733653f5e7?source=rss" target="_blank" rel="noopener">【倒産】学校・病院・ホテルなど大型事業用建物向け板金工事会社が破産開始決定　売上高4億3000万円→8800万円に　負債総額は1.3億円【帝国データバンク】(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5aeb950f81ebfc7821e83816afd9379bfddbadf5?source=rss" target="_blank" rel="noopener">【倒産】競合により業況低迷→税金滞納→資金繰り限界→6月に事業停止　不動産売買会社が破産開始決定　負債総額は2430万円【東京商工リサーチ】(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4cfc84061350a919c4966da9a6db1a0fbf5a5a91?source=rss" target="_blank" rel="noopener">明治通りで車6台が玉突き事故　複数人が軽傷を負う　電話ボックスが大破(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 23:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/09331aadc8b26ed5fbf691541363e8527f0581ec?source=rss" target="_blank" rel="noopener">長崎自動車道上りでトラックが大型バス2台に衝突　修学旅行中の男子高校生1人が軽傷　佐賀・鳥栖市(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 22:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8ed4d0d55a491afb261e43f2bd85396188b77f7f?source=rss" target="_blank" rel="noopener">飲食店従業員の女性（20代）に性的暴行か自身が宿泊するホテルに招き入れ→寝ていることに乗じ犯行に及んだ疑い　32歳会社役員の男「同意しているものと…」福岡県北九州市(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 22:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bbf4a196182c3df340af79ed133bbb161d830346?source=rss" target="_blank" rel="noopener">「財布に小遣い以上のお金が…」女子中学生に裸の写真を送らせ車内でみだらな行為も行ったか　37歳会社員の男再逮捕(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 21:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cf35a39ce580ce6ef6dff79b873706e63ed9f937?source=rss" target="_blank" rel="noopener">小学生男児に性的暴行か　学童保育を経営していた36歳男　同じ男子児童への性的暴行疑いで3度目の逮捕(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 21:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9bbe8a3d0769a6271de0ea78622fb0e034a9ad9c?source=rss" target="_blank" rel="noopener">公園の女性用トイレに侵入し中学生を盗撮か　会社員の男（26）を逮捕　”児童ポルノ禁止法違反”などの疑い　容疑認める　福岡(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 20:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f6e9abaf0feba2e0db48566cc096663558e4b18b?source=rss" target="_blank" rel="noopener">「日本一短い新幹線」の行方は・・・選挙の結果が今後の整備の行方に影響も　候補者2人の考えは　佐賀県知事選挙(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 20:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4d8bf3b7ebadabe74aadc55efcee5d336f85ff53?source=rss" target="_blank" rel="noopener">【6人死亡・アパート火災】58歳の男に死刑を求刑　検察「原因は放火、犯人は被告人」　弁護側は無罪主張「私は関係ありません」(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 19:34</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bfc5a71e8f487574c2a6e92c05d8b4c0276b6538?source=rss" target="_blank" rel="noopener">「重篤な後遺症をもたらす傷害を負わせた」次男（当時3）の父親（35）に懲役6年の判決　福岡地裁(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 19:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d032ba51ed9791c99d52a77b4a426f54e8948afd?source=rss" target="_blank" rel="noopener">「13人の議員の実名あがっている」市議による職員への不当要求　北九州市長が刑事告発視野に調査を宣言　福岡(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 18:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/41848bba69a6870b8ab3d4a92039746d31af3ba2?source=rss" target="_blank" rel="noopener">「人型ロボット」に「0.1秒未満のAI検査」も　人手不足のものづくり現場を救う最新技術が集結(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 17:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9cf130b40aead224b9958f3a75c2ffb04cdd61f6?source=rss" target="_blank" rel="noopener">全国初「知事が守るべき政治倫理条例」　制定目指し　福岡県が有識者会議を設置(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 17:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d180c45f029582148e1c9ad0efb21e7e0576cf01?source=rss" target="_blank" rel="noopener">【大台突破　ソフトバンク】大津亮介倍増の1億3600万円で契約更改　松本晴はチーム3人目の保留(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 17:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8b6b1f3477ca1314a3feac6078bcfdc84d062d6c?source=rss" target="_blank" rel="noopener">「相変わらず飲酒運転が減らない」　落語家・立川生志さんが一日警察署長　飲酒運転撲滅訴え(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 16:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/19456e5c9a6808c83c620aac391dbe9b29fcc7bd?source=rss" target="_blank" rel="noopener">”金銭授受”名指しされた中尾正幸前副議長　実名証言の県議2人を「名誉毀損の疑い」で刑事告訴【福岡県議会】(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 16:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6aeeef9aee35795dfdef46fdf96c75761d8c4184?source=rss" target="_blank" rel="noopener">「議員から勧誘されると断りにくい」政党機関紙の勧誘に関する福岡市職員アンケート　半数以上が「勤務中に市議から勧誘された」と回答(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 15:27</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b266faf886fef11b9a0eaab975dc432c466e0f53?source=rss" target="_blank" rel="noopener">スポーツカーを時速180キロで運転→電柱に衝突し同乗者2人を死傷させたか　22歳無職の男逮捕(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 14:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/811797958d82da12f2853fa87ffc6ebbae401108?source=rss" target="_blank" rel="noopener">現職と新人が一騎打ちの構図に　佐賀県知事選告示　県立大学建設計画や西九州新幹線などが争点(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 12:14</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/65ee538cf274fe0be55f7dab75c26f31a4e55327?source=rss" target="_blank" rel="noopener">「人命軽視甚だしい極めて危険で残虐な犯行」検察側は死刑を求刑　アパートに火をつけ住人6人を殺害した罪などに問われている男の裁判員裁判(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 10:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4f644dda2914d18190e81a3e04314d2ea629959d?source=rss" target="_blank" rel="noopener">【西鉄天神大牟田線で人身事故】筑紫駅〜西鉄小郡駅の上下線で運転見合わせ　午前8時40分ごろ運転再開見込み(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 07:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3dcd27672fbf93283a99171fc58b1ae66cbdbcbf?source=rss" target="_blank" rel="noopener">運転手「気が付かなかった」大型トラックにはねられ男性が意識不明の重体(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 07:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/533b2b9e40c6f911435daf65786dd846a6e9f43f?source=rss" target="_blank" rel="noopener">佐賀・唐津市の海士と宮崎の歴史的建造物の活用企業が大賞に!九州の地域活性化を表彰「九州観光まちづくりAWARD」(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 06:36</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

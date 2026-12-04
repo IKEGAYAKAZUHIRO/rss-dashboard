@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-05 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">Yahoo 地域</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/topics/local.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6605069?source=rss" target="_blank" rel="noopener">共同通信記者が市職員に暴力行為</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 22:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6605065?source=rss" target="_blank" rel="noopener">妻遺体遺棄疑い 夫は遅刻し出勤か</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 22:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6605063?source=rss" target="_blank" rel="noopener">旧免許証流用 静岡県警が理由説明</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 21:33</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6605044?source=rss" target="_blank" rel="noopener">都ギフト8422万円分 不正利用被害</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 17:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6605041?source=rss" target="_blank" rel="noopener">横須賀市長が辞職願「心身限界」</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 16:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6605040?source=rss" target="_blank" rel="noopener">愛知で16歳殺害 男に懲役20年判決</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 16:49</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6605006?source=rss" target="_blank" rel="noopener">「あっすん」容疑者を再逮捕</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 11:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6605003?source=rss" target="_blank" rel="noopener">全国初「空室税」条例案可決 神戸</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 11:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604976?source=rss" target="_blank" rel="noopener">千葉で住宅火災 8歳と連絡取れず</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 06:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604948?source=rss" target="_blank" rel="noopener">179km/h運転で同乗者死傷疑い逮捕</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 18:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604936?source=rss" target="_blank" rel="noopener">福岡市長選 有権者が戸惑った戦術</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 17:33</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604933?source=rss" target="_blank" rel="noopener">前橋クマ捕獲へ 排水路出口にわな</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 17:19</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604932?source=rss" target="_blank" rel="noopener">車講習中に薬飲ませわいせつ疑い</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 16:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604931?source=rss" target="_blank" rel="noopener">農具刺さり生徒死亡 県に賠償命令</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 16:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604928?source=rss" target="_blank" rel="noopener">「ネコの楽園」だった島 住民3人</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 16:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604925?source=rss" target="_blank" rel="noopener">柏の夫婦殺害 男に無期懲役判決</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 15:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604855?source=rss" target="_blank" rel="noopener">乳児に暴行し死なせた疑い 父逮捕</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 06:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604849?source=rss" target="_blank" rel="noopener">ルフィ事件 なぜ異例の死刑求刑</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 22:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604845?source=rss" target="_blank" rel="noopener">シャーペン好き大学生 博物館開設</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 22:28</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604844?source=rss" target="_blank" rel="noopener">販売終了のオバジ横流し疑い 逮捕</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 22:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604839?source=rss" target="_blank" rel="noopener">馬喰町駅 中国出身者も相次ぎ献花</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 21:34</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604837?source=rss" target="_blank" rel="noopener">実習船で不同意わいせつ疑い 逮捕</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 21:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604802?source=rss" target="_blank" rel="noopener">部屋に遺体 殺人容疑で26歳女逮捕</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 18:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604787?source=rss" target="_blank" rel="noopener">ルフィ事件 リーダー格に死刑求刑</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 14:19</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604732?source=rss" target="_blank" rel="noopener">飼い犬を埋め置き去り疑い 男逮捕</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 23:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604730?source=rss" target="_blank" rel="noopener">落とし物が彩る 駅のXmasツリー</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 22:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604720?source=rss" target="_blank" rel="noopener">馬喰町駅で19歳死亡 幼なじみ悲痛</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 21:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604714?source=rss" target="_blank" rel="noopener">馬喰町駅で15分物色か 逮捕の男</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 20:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604716?source=rss" target="_blank" rel="noopener">阪神選手の車売り横領疑い 男逮捕</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 20:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604710?source=rss" target="_blank" rel="noopener">20代女性殺害疑いで男を逮捕 千葉</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 19:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604708?source=rss" target="_blank" rel="noopener">重体の母 ベビーカーの子守ったか</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 19:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604669?source=rss" target="_blank" rel="noopener">ホームドアない駅を選んだ 男供述</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 13:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604622?source=rss" target="_blank" rel="noopener">拳銃と弾盗んだ疑い 巡査部長逮捕</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 06:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604618?source=rss" target="_blank" rel="noopener">駅で女性死亡 後ろから押したと男</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 23:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604619?source=rss" target="_blank" rel="noopener">アルカリ性廃液浴びる 男性が死亡</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 23:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604617?source=rss" target="_blank" rel="noopener">2遺体 1人は10代から20代の女性か</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 22:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604614?source=rss" target="_blank" rel="noopener">山中2遺体 1人は不明の高1と判明</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 22:27</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604610?source=rss" target="_blank" rel="noopener">駅で女性突き落とされ死亡か 逮捕</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 22:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604571?source=rss" target="_blank" rel="noopener">ベビーカー押す女性 はねられ重体</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 17:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604548?source=rss" target="_blank" rel="noopener">横断歩道で夫婦はねられる 夫死亡</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 14:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604477?source=rss" target="_blank" rel="noopener">サーフィン中に流される 男性死亡</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 23:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604472?source=rss" target="_blank" rel="noopener">外環道で4台絡む事故 男性死亡</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 22:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604463?source=rss" target="_blank" rel="noopener">男性殴られ死亡 男「口論になり」</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 22:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604461?source=rss" target="_blank" rel="noopener">宮城2遺体 男が過去山周辺で仕事</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 21:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604452?source=rss" target="_blank" rel="noopener">混乱の町議会 リコール成立し解散</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 20:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604444?source=rss" target="_blank" rel="noopener">2遺体 男が高校生と自宅寄ったか</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 19:23</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604423?source=rss" target="_blank" rel="noopener">通報後に路上の女性ひかれる 死亡</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 16:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604387?source=rss" target="_blank" rel="noopener">挙式1カ月前の夫殺され 妻の怒り</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 11:44</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604351?source=rss" target="_blank" rel="noopener">車5台が絡む事故 女性2人死亡</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 01:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/pickup/6604348?source=rss" target="_blank" rel="noopener">誘拐疑いで男逮捕 近隣住民は驚き</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 23:23</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

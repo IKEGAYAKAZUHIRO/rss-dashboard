@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-05 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">丹波新聞</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/tanba/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/def7fc9f13a104fb1771ef083cec9d9534a723c9?source=rss" target="_blank" rel="noopener">県内最大の多肉イベント　「BOTANICAL TAMBA」　5日開催45店出店(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 11:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/eed701a38b426712ee68086736790adfb91ef9c0?source=rss" target="_blank" rel="noopener">スケートリンク今季で終了　36年の歴史に幕　有名スケーターも利用／兵庫・丹波市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 08:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0bd965aa7b1c972dce8b3932c5357f54fe527174?source=rss" target="_blank" rel="noopener">ラオスの女性と布作り　反物やストールなど120点　６日まで販売「作り手の顔見える」／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 13:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d9b2bd5c1c35f7ef876a20eb8dfc1995724da6e9?source=rss" target="_blank" rel="noopener">孫ターンで整体院　祖父母宅を改装して開業　「困っている人の力に」／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 08:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c81099455015fb271b83f62401207dcdebe22723?source=rss" target="_blank" rel="noopener">冬の使者　師走に漂鳥「ルリビタキ」飛来　木にとまり「ヒッ」／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 13:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e294f853c0ebec558db5c99225722d8b828c5970?source=rss" target="_blank" rel="noopener">特殊詐欺窓口で防ぐ　警察官が被害者役　金融協会ら声かけ訓練／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 11:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b0d5221af4308147e9677f5dc1203e08dee7f0c8?source=rss" target="_blank" rel="noopener">山の芋1個1万2000円　槇田さん「苦労報われた」　農業まつりで公開競り市／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 06:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/874d0c0c61d8929acdbe3105e98a2f33b73cde90?source=rss" target="_blank" rel="noopener">奉納「縁結び大納言小豆」　特産地から湯島天神に　「春日局」縁に「ブランド向上を」／兵庫・丹波市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 09:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4dcc23bf2f44fc7ef510f12023548becfe82cbe3?source=rss" target="_blank" rel="noopener">ユニークたっぷりのうどん店開業　スタッフは70代以上のみ　　「通院重なれば臨時休業」／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 09:48</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e6a3ed51985910074245fca207ab256cbd20b697?source=rss" target="_blank" rel="noopener">実は古墳すごいんです　市内出土の120点を展示　大山地区で収集のコレクションも／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 15:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e7403c8684e2019dbe4138f749e221eb31187a65?source=rss" target="_blank" rel="noopener">150周年の節目盛大に　篠山鳳鳴高校で式典とシンポ　在校生とOBら800人集う／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 08:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/72c843fcc14295a1dfae13ce377e42f9fd6135bd?source=rss" target="_blank" rel="noopener">発災2日分の物資備蓄　自助・共助賄う公助に　市防災資機材備蓄計画／兵庫・丹波市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 11:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ed3c43a0c9d427573d2f44ffefe53e4bf56aee27?source=rss" target="_blank" rel="noopener">「丹波大納言小豆」豊作　近年ない莢数　農家「収穫に期待」／兵庫・丹波市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/11061d7bf69b063f283016200b19f2667344b265?source=rss" target="_blank" rel="noopener">初の「緊急銃猟」訓練　マニュアル手順確認　クマの河川敷出没想定／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 15:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/57070a6b1d13fa4576690f8c607c4a79a47b087c?source=rss" target="_blank" rel="noopener">丹波焼の匠が魅せる技　立杭陶の郷で作品展　伝統工芸士9人の20点／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 07:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6d1323f6ac3c158ab65bb146b6bebdf11e794629?source=rss" target="_blank" rel="noopener">グルメもランも　678人が青垣走る　ハーフとエンジョイの2部門／兵庫・丹波市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 15:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b4bad1f5cf202e8ad7504f49a3a92b32b16a6171?source=rss" target="_blank" rel="noopener">骨？それともフラガール？　画家の永井さんが個展　心と体の”現在地”表現／兵庫・西脇市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 08:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7d71b0063840ae6a8739790350d3780fc1427335?source=rss" target="_blank" rel="noopener">サンタさんがやってきた！　フィンランドから来訪　年齢は？「300歳」／兵庫・丹波市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 12:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c0487e6d20682ef54dd81af62b48ba802a4bc048?source=rss" target="_blank" rel="noopener">「落ちない」山の芋　粘りにあやかり受験生応援　「安心して受験臨んで」／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 12:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/926ce3233c2e9a32d99e00dc12beaba152b7919e?source=rss" target="_blank" rel="noopener">秋冬競演　紅葉したモミジに冬鳥「アトリ」　モグモグと冬支度／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 14:14</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/430c9e5cfc63289f974012b9569d4137cdabcd69?source=rss" target="_blank" rel="noopener">「こんなにも死角が」　安全運転を再確認　高齢運転者講習に62人／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 11:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7fd70d45506cce93bd71d924b7b9bbae78975fde?source=rss" target="_blank" rel="noopener">「挑戦すれば自信付く」　アスリートが特別授業　元女子プロ野球の小西美加さん／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 06:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2d342518457421f088f9104e0603b894165fbb2e?source=rss" target="_blank" rel="noopener">輸送密度21年比「1・7倍」　利用促進策の成果強調　加古川線地域協議会／兵庫・丹波市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 11:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/578be02af175b8d1ffa81035981204c5c37e76cf?source=rss" target="_blank" rel="noopener">再建願い”富くじ”実施　火災でお堂が焼失　ふすまの下張りで発見／兵庫・丹波市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-23 11:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a69f5ecc7c77f1f8f6ca2acab81df9813aeedc99?source=rss" target="_blank" rel="noopener">クラシックの名曲演奏　ピアニスト＋オーケストラ＋学生たち　29日ライフピア／兵庫・丹波市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-23 06:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4f4509a84ea133108a35c085e52e6bc207020af7?source=rss" target="_blank" rel="noopener">コワーキングスペース開設　滞在施設も準備中　人材呼び込む拠点に／兵庫・丹波市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-22 12:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0af611d215196a8410173ea0382cf0ae76903c37?source=rss" target="_blank" rel="noopener">パパイヤなった！　ホームセンターで苗購入　「青パパイヤ」で味わう／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-22 08:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6ecbc04f48221ebb8fd9bca202afd6b01a7d0f1c?source=rss" target="_blank" rel="noopener">復活「飛脚リレー」　八宿まつり賑わう　静かなまちが活気に沸く／兵庫・丹波市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 15:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/094153f21ccee94bb0b8fd29f07edc544b379338?source=rss" target="_blank" rel="noopener">ひっそり冬　藪の中に漂鳥「カヤクグリ」　日本にしかいない固有種／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 10:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f3b152978c25d2dee6c76979dab5dbd2c69d4313?source=rss" target="_blank" rel="noopener">工芸に触れる8日間　22―29日「クラフトウィーク」　マーケットや工房開放／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 08:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a93308036f804f0fe2a68e59fe73c2a3d5020ecc?source=rss" target="_blank" rel="noopener">初の日本画個展　モミジ名所近くで　絵画への思い形に／兵庫・丹波市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 15:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e6380a002485f180081d1852a3716569098ef471?source=rss" target="_blank" rel="noopener">「ぼたん鍋」シーズン突入　観光協会が魅力PR　「好みの店見つけて」／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 08:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/231365019e92fc22bbbabf9778c9095037d40d81?source=rss" target="_blank" rel="noopener">春日局に丹波の赤鬼⋯　ゆかりの寺で創建四〇〇年祭　歴史講話や能の上演も／兵庫・丹波市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-19 22:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/11341cebbd4fd21d5575fb469699826b7e094ef4?source=rss" target="_blank" rel="noopener">市民劇団が再スタートの舞台　昨夏に主宰逝去、「みんなで一つに」　　21日、定期講演開催／兵庫・丹波市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-19 22:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/222355fe41347e4ae63595702a0007f07bf99e96?source=rss" target="_blank" rel="noopener">住山ごぼうを洋菓子に　特産地の店で販売　高校生らが開発／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-18 11:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ba06ce0b2a3a92bc899dda5f4dae55ad12889e88?source=rss" target="_blank" rel="noopener">コメ消費増やすには　小学校で出前授業　卸会社「神明」が実施／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-18 06:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/887b21c23c154bba6e223e66e22999d829121682?source=rss" target="_blank" rel="noopener">盲導犬ユーザーが観光　ユニバーサルツーリズム普及へモニター　「少しの気遣いの重要さ」／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-17 08:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fbb9d623dc9034dad8e8bed20b7b95a6347bdfe8?source=rss" target="_blank" rel="noopener">丹波に丸亀製麺出店　松井商事が用地提案　来年2月開店予定／兵庫・丹波市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-16 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/117556109324c65412788701d0e29502029be4d6?source=rss" target="_blank" rel="noopener">「使って！オオサンショウウオ」　小学生が魚道づくり体験　ふるさと学習の一環で／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-16 06:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1916c5dd2e69b6635686d85fe427b4c1d3961409?source=rss" target="_blank" rel="noopener">鏡像に猛攻　ジョウビタキが縄張り主張　厳しい季節への備え／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-15 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7941f515e3ac6ddb415170362b36f81353efa9c2?source=rss" target="_blank" rel="noopener">「山の芋」収穫最盛期　粘りの強さが特徴　「良い形できた」／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-14 15:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0a09d6de61c7d45ed2c5500e42c17fe90b7ef438?source=rss" target="_blank" rel="noopener">紅葉と冬鳥　冬鳥「ジョウビタキ」が柿の木に　じんわり移ろう季節／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-14 12:37</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e4e54d80acccb7052884f49986efa6b0c4094c72?source=rss" target="_blank" rel="noopener">世界初公開「頭突き恐竜」　2会場で「大恐竜展」　ティラノサウルスの大型標本も／兵庫・丹波市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-14 07:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6ec3277d37d313846746f69973bda9bd05d4554e?source=rss" target="_blank" rel="noopener">観光シーズン突入　「もみじ巡り」始まる　大型催しで混雑も／兵庫・丹波市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-13 15:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5f2bec8e1ea151aebc8285d9b8ef96dc4c835a08?source=rss" target="_blank" rel="noopener">パクッ　冬鳥「ジョウビタキ」がお食事　通称・ジョビ子が「あーん」／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-13 13:48</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4368c408c8197f7e63d383b5dcd9292e9088d576?source=rss" target="_blank" rel="noopener">趣ある菊ずらり　16日まで「菊花展」　伝統の品種も／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-13 08:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/370b1e14bbe249e0d490e617fc62d7dd4ef6a564?source=rss" target="_blank" rel="noopener">凛と冬鳥　「ツグミ」が里に冬告げる　静かに〝クール〟に／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-12 08:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7f97a72e3e3c4fe02bcb383df0209791f71687e3?source=rss" target="_blank" rel="noopener">被災で閉業のスーパー　「阪神」経験のボランティアらが支援の手　29日、在庫買い取り販売へ【熊本地震】／熊本・八代市、兵庫・丹波市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-12 08:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/11408ff3d08eccb5f16811c54d7a7ba4b3cd4b15?source=rss" target="_blank" rel="noopener">飛んでごはん　旅鳥「エゾビタキ」がフライキャッチ　空中で腹ごしらえ／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-11 14:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/569b7aac0dcc256c49e1809c8fee968f2be3cedc?source=rss" target="_blank" rel="noopener">「もみじ三山」巡って　期間限定の御朱印発行　11月末まで／兵庫・丹波篠山市(丹波新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-11 06:32</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-05 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">NEWSポストセブン</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/pseven/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ef8c4be8833b1c123976205925767798cbfe993b?source=rss" target="_blank" rel="noopener">《“闇ラウンジ”疑惑の『ラヴ上等』あっすんが再逮捕》　「誰が店を動かして、誰が金を握っていたのか」警察が意識する“カネの流れ”と “夜の街”に張った網(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 20:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c95ae4a939ab62c5f75088bc8fd9619e6f9c7696?source=rss" target="_blank" rel="noopener">「肌着が見えちゃってる」俳優・のん、着用した一見“ほぼ丸見え”ドレスは約65万円の斬新デザイン【アジア最大規模アワードで受賞】(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 18:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8ae1e030c7daa444d2da56e6e45ec02f95caaead?source=rss" target="_blank" rel="noopener">【ルフィ事件で無期懲役】「俺を使って何がしたいんだ」実行役リーダー格の永田陸人受刑者が見せた“素顔”　裁判傍聴ライター・高橋ユキ氏とのやりとり一部始終(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 18:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/da29b0ccba9feda90d968bccaf9fc00e5b9d1b0c?source=rss" target="_blank" rel="noopener">《産廃業者から「違法献金」疑惑》井林辰憲・国交相が公選法違反容疑で刑事告発されていた！　告発状には〈寄附金30万円が「衆議院の選挙に関し」なされたものであることは明らかである〉との文言が　(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 17:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0ccc7fb67859231300b9979b65eeace7dfc73c4b?source=rss" target="_blank" rel="noopener">《元妻・渡辺リサは2日前に広島からインスタ投稿》小園海斗は広島を出て新天地・ロッテへ、離婚後も残している“娘たちへの愛情の証”とは(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 15:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/46e80a0dd2297c083b96458da58a91f0f44d04c7?source=rss" target="_blank" rel="noopener">《今年は「少し寂しい」の声》悠仁さまが崖の上にポツン、紀子さまと佳子さまが岩陰からひょっこり、ど真ん中に巨大樹…「シュール」と好評だった秋篠宮さま恒例の誕生日写真(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 11:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/791f51b8a0b1bfb980d2ccab8448aee4bb4438a4?source=rss" target="_blank" rel="noopener">《私服姿の三浦璃来の左手薬指に指輪がキラリ》りくりゅうペアがファンに見せた“婚約のしるし”「入籍予定は？」の質問には会釈で反応(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 11:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4c4a8a02d7b9c39eb9fca030e1d7c434dcbfb0ee?source=rss" target="_blank" rel="noopener">《出産直後の14歳妻を車から引きずり出し…》妻を夫が暴行し殺害、父親は「結婚当初から娘には幸せな日など一日もなかった」と悲痛な訴え【イラン】(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 07:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/846a8fb7dddecb79baba203dec181183c8089489?source=rss" target="_blank" rel="noopener">東村アキコさん、友人・知人のエピソードを赤裸々に綴るエッセイ集『おんな追分』インタビュー「ただただ自分の思いをぶちまける、魂の叫びみたいな本音が書けました」(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 07:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/235707bb82cc08e1c03761b7d03ca2607f0aa0f7?source=rss" target="_blank" rel="noopener">【山口組分裂「10年抗争」秘録】SUV・ハマーから降りてきた山口組七代目候補に、どこかの記者は「名古屋っぽいな」と囁いた(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 06:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d1200d964d3b67a11a0bc1f929fea3de2479fa41?source=rss" target="_blank" rel="noopener">【スクープ！】井林辰憲・国交相に政治資金規正法違反の「闇パーティー」疑惑　安倍晋三・元首相「桜を見る会」前夜祭パーティーと同じ構図か　官僚を呼んだセミナーも開催　事務所は「法令に従って適切に対応しています」と回答(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 19:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/987adaaaef29d3725379a685a66516a6c53cf8e9?source=rss" target="_blank" rel="noopener">《買い物ついでに“わいせつ”突撃》「無印良品」店内でゆったりパンツのスタッフ風黒髪女性とイチャイチャ撮影動画が物議《運営元が調査「法的措置も検討します」》(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 18:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ab71c7eb10165fe38b1e7bd0411328551a76fecb?source=rss" target="_blank" rel="noopener">《裁判傍聴ライターってどんな仕事？》傍聴を続けて20年以上…高橋ユキ氏が明かす“法廷で注目すべきポイント”(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 18:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9c3893d71778fbce434435410e23fa4401408dee?source=rss" target="_blank" rel="noopener">【追悼】「コワモテではなくなり元気がなかった…」イエローキャブ元社長の野田義治さん、人気タレント育てた「一枚ずつ服を着させていく」手法(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 17:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/44b19c0319802f97eb712449770576dc62b60fbf?source=rss" target="_blank" rel="noopener">《日本の喜劇を支えた作家・小林信彦さんとテレビプロデューサー・澤田隆治さんを悼む》生前の澤田さんが語った「これからは『データ＋人間の知恵』が必要となる」の真意(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 15:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/42feceeae329ea41ffbf91a1062ffdc0d771a502?source=rss" target="_blank" rel="noopener">《白ふわニットで鎖骨が少しのぞくVネック》愛子さま、お誕生日のご近影“甘いモテ服”に込められた、25歳の等身大のお姿を伝える意図(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 11:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3aa7c533fa0c9a2807fdf4ad216d2ebc7f6a2c94?source=rss" target="_blank" rel="noopener">高田みづえ、香坂みゆき、杏里、赤間麻里子、そして坂上忍も…2026年の芸能界「返り咲き」物語(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 07:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5d7d12567f702c0ddc052366db41e4a9baf33821?source=rss" target="_blank" rel="noopener">《配膳ロボットに子どもが衝突、グツグツ煮えたぎる汁物が腕に…》やけどで1年間の通院、保護者は刑事告訴へ━━防犯カメラ映像の公開で波紋【韓国】 (NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 07:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7c0fffbaa7c64026cb586cc6ab837f49faca2864?source=rss" target="_blank" rel="noopener">【山口組分裂「10年抗争」秘録】戦略が際立っていた神戸山口組と、「切り崩し対策の内部文書」を配布した山口組　疑似血縁制度はもはや戯れ言だった(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 07:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/488bf610d688c1467adcf441155e03e45533867c?source=rss" target="_blank" rel="noopener">《中国SNSでは“マザコン男”と揶揄》“反省の弁ゼロ”中国人学生、犯行理由はホームシックと「母親との諍い」か【馬喰町突き落とし事件】(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 18:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/abd68a82082c44acef071d7caf69b3abd6d905dc?source=rss" target="_blank" rel="noopener">《「マスク越しでもわかる」強烈なにおい》マンジャロ無許可販売の疑いで逮捕の七崎由紀乃容疑者（40）関係者が明かした“ホス狂い”の素顔と警察も介入した金銭トラブル(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 16:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/752a7071fb8753f6705ae690ef25205c9b71273e?source=rss" target="_blank" rel="noopener">《萩本欽一と大村崑が追憶》日本の喜劇を支えた作家・小林信彦さんとテレビプロデューサー・澤田隆治さん　現在のお笑いにも影響を与え続ける二人(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 16:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5d17a510d91409bdc9ef478af59f9349d4342538?source=rss" target="_blank" rel="noopener">《馬喰町駅突き落とし》「体は細くて小さかったけど、かっこよかった」同級生が語る亡くなった女子大学生の“芯の強い”素顔、張雨軒容疑者は「女性なら誰でもよかった」と供述(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 15:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/845b96a309247e5348ead2b6a5b229515f623993?source=rss" target="_blank" rel="noopener">《馬喰町駅突き落とし》“突き落とす相手を15分間物色”張雨軒容疑者が奪った19歳女子大学生の“尊い未来”、同級生は「テストはずっとトップ5」「字が上手で表彰」(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 12:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c402ec2242750320ea94ebd95e0f30eba0760c12?source=rss" target="_blank" rel="noopener">《妻・真美子さんがベビーカーの隣で見せた笑顔》大谷翔平が子どもの隣で珍しいほどの柔らかな表情「リラックスした表情が増えて」(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 11:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2bd482e400883a6b567f9f6abb53cbc646311bae?source=rss" target="_blank" rel="noopener">《いつも記者泣かせでした》三回忌の中山美穂さん「何を質問しても返ってくるのは…」13年間取材をした月刊誌元編集長が初めて明かす素顔 “媚びない笑顔”が永遠の魅力(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 11:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fc78e834f1092ef39dedf0349f5f8593d3ff4f6d?source=rss" target="_blank" rel="noopener">横綱・大の里、“新潟の母”が明かした素顔　「スマホは週末のみ」「録画した相撲中継を見て研究」地獄の6年間、パリ公演では高級ブランド店に「気後れして入れなかった」(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 07:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/594f8ae40381df4fae41f20c4f4fedaecea2f049?source=rss" target="_blank" rel="noopener">《井林辰憲・国交相「産廃業者から違法献金」疑惑》簗前農相、関文科相、武部農水相…高市改造内閣で「政治とカネ」の問題が次々発覚　身体検査の緩さを指摘する声も(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 07:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2d845641cace66ed72c78f05f9906042a3ba3888?source=rss" target="_blank" rel="noopener">《大きなリボンやハート柄を封印しても…》紀子さまの大人な“お嬢様風”セットアップコーデ、秋篠宮さまと夫婦で楽しむ“マイブーム” とは(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 07:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d3e393ea10a0b346d226c6eaf6bd20a603ae2844?source=rss" target="_blank" rel="noopener">《馬喰町駅突き落とし》中国籍の容疑者は「日本に来た途端に悪魔に…」中国SNSで“日本のせい”論も大半は「帰ってくるな」(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 20:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/895421d6d70ab8c8c7f0ff9e5977b367defa2074?source=rss" target="_blank" rel="noopener">《宮城2遺体》「ズル休みをした翌日に“キスマーク”をつけて会社に…」無口の誘拐容疑者が“変わった瞬間”、勤務先を「じゃあ辞めます」と逆ギレで即日退職(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/39e28492a09e0167b5e2b3b71936a52801dec043?source=rss" target="_blank" rel="noopener">【内幕スクープ】木原稔・官房長官に関文科相と同じ構図の「議員会館で官僚を呼んで政治資金パーティー開催」疑惑　防衛産業大手も参加者か、会社側は「回答を差し控える」、木原事務所は「対価は受け取っていない」【週刊ポストが質問状を送ると慌てて番記者に説明】(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 17:28</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/92df00323c3a48c6f1d690df62d6f6459f05a96c?source=rss" target="_blank" rel="noopener">頼清徳総統の“中間選挙”となった台湾統一地方選の結果を舛添要一氏が分析　「得票率で民進党逆転」は習近平「台湾統一の夢」にどう影響するか(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 16:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/58b479302704ed9280d18ce25290534bc3cbb1a2?source=rss" target="_blank" rel="noopener">《リボンやハート柄を封印》秋篠宮さま誕生日写真で紀子さまが披露した「大人のリンクコーデ」天皇皇后両陛下の“色味を揃えた”コーデとの違いとは(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 16:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2deae7881beb18ba8aaa7e184db62540a74565d1?source=rss" target="_blank" rel="noopener">《東京の書店が“新プロジェクト”スタート》街の本屋さんが選ぶ「今、読んでほしい10冊」で“推し書店”を発掘　YouTubeでは元NMB48の“読書好き”安部若菜・石山千尋が紹介(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 16:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/af43b1b49db188761322ade4ce345f48c45e9dd4?source=rss" target="_blank" rel="noopener">《ベランダから見送るセミロング細身の年上妻》結婚発表の尾上右近、半同棲生活2年の紆余曲折「筋を通すことが大切」梨園妻の“お披露目”は来春の結婚式以降(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 16:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1d19828df521199215d9e9f4e3e92ed9ddb8a4f4?source=rss" target="_blank" rel="noopener">人気セクシー女優ら総勢約60人が“入国拒否”香港イベント直前中止の裏事情　中国本土でのAPEC開催に香港側が忖度か　アジアでのイベントが定着した業界に打撃(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 16:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/498799aa965d9a73c6db51885dc794b88a68e0fd?source=rss" target="_blank" rel="noopener">《心が壊れてしまったんだ…》宮城女性2遺体・雄鹿真容疑者が高1女子を誘拐、転機になった“失踪事件”と職場での「怒ってはいけない子」扱い(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 16:14</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6a3dc310100daee175d358db9e8480d36700be16?source=rss" target="_blank" rel="noopener">《交際宣言の王林》年下イケメンモデルとの「結婚」発言10回…止まらないお相手への想い【手繋ぎデートする恋人の存在】(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 11:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/32d71fba288732ef6a8d8a0bfbb19f569affe2ca?source=rss" target="_blank" rel="noopener">《北海道・日高町W不倫遺体遺棄裁判》「日菜野ちゃんは松倉さんのオモチャじゃねぇんだよ！」松倉俊彦被告（50）に一喝した警察官、法廷で問われた“取り調べの適切さ”(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 10:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/78ed5b539d6a5bad767c98ba1c312ec420d5bf55?source=rss" target="_blank" rel="noopener">井林辰憲・国交相「産廃業者から違法献金」疑惑　献金した前社長は「違法という認識はなかったが不注意だった」、井林事務所は「公選法違反ではないが返金する」と回答(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 07:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2ae474f510299de1d1864c26d308f300c0b0633e?source=rss" target="_blank" rel="noopener">大谷翔平、因縁の“ハワイ別荘”全貌が明らかに　敷地内には巨大な居住棟と投打の練習が可能な施設、周囲の区画はガラ空きで“ポツンと一軒家”状態(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 07:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f4a2a6ba4b1ee0f888eadb595a238ba72a0335b1?source=rss" target="_blank" rel="noopener">《雅子さまはめったにされない》紀子さまが秋篠宮さま誕生日写真で見せられた“仕草”、美智子さまにも共通する「ご夫妻の距離感」とは(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 07:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4ff357393421ba0501c6f9e8e0c5743c6ca8d2aa?source=rss" target="_blank" rel="noopener">《北海道・日高町W不倫遺体遺棄裁判》「これ以上裏切るなら、夫婦とも人生終わらす、生き地獄だ」28歳看護師が松倉俊彦被告（50）へ抱いていた“怒り”を知人が証言(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 06:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/696452f3ce56d7289776741fdf8da9b4e11bd708?source=rss" target="_blank" rel="noopener">《女子高校生の“病みアカ”を見て誘拐か》チェンソーを綺麗に整えて…雄鹿真容疑者の素顔「なんにも喋んない。声もすんげえ小さいんだよな」【宮城2遺体】(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 20:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/64859314e14e88836ad8a95b6e35f65cb9615fe1?source=rss" target="_blank" rel="noopener">《宮城2遺体・白骨化遺体のナゾ》「7月にぱったり来なくなった」雄鹿真容疑者（33）の家に通っていた軽自動車の“黒髪女性”、周囲には「彼女とはうまくいっている」(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 19:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/177f222886751d04d82db72a9a3b7e1389ecff3b?source=rss" target="_blank" rel="noopener">《虫の死骸が付着した息子の私物》マンジャロ無許可販売の疑いで逮捕の“ホス狂いゆきの”こと七崎由紀乃容疑者(40)　動画で明かされていた“ゴミ屋敷暮らし”(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 19:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d584b63dd0e006031fe30274dcb8cf1e941919c2?source=rss" target="_blank" rel="noopener">《目元からギラギラ感がなくなった》高市首相が1200万円かけた“イメチェン”効果、トレーナーの千葉佳織氏は「弁論大会優勝」「慶應大在学中にキャスター活動」の実績(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 18:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b84bec567a24ff1318026a3e990f761b2aa6f0d1?source=rss" target="_blank" rel="noopener">バーの壁から遺体で見つかった28歳看護師と祖母の“最後の会話” …白髪の松倉俊彦被告（50）が無表情で否認《北海道・日高町W不倫遺体遺棄裁判》(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 16:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3309fe577ce19172c774f2041773b7337d6b84dd?source=rss" target="_blank" rel="noopener">《長身夫とギュッと腕を組み満面の笑顔》新婚・石川佳純が直撃に語った「ありがたい気持ちでいっぱいです」、アスリート体型の夫と2億円新居で始める“夫婦生活”(NEWSポストセブン)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 14:30</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

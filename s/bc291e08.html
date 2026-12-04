@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-05 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">チバテレ</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/chibatele/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/43939530d736fee844e3245df8b70010cdf92704?source=rss" target="_blank" rel="noopener">「窓から火と煙が」　住宅全焼で1人の遺体　8歳男児が安否不明　千葉・市川市(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 17:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6f2a00af4198f0c689aa147e3ee4ff579cf2c504?source=rss" target="_blank" rel="noopener">富津市で初競り　東京湾が育んだ千葉県産の「江戸前ちば海苔」(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 17:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fef876f9c068757a99053bb9770bf29e0c3545af?source=rss" target="_blank" rel="noopener">2025年度の千葉県発注工事の受注額上位20社は　県内企業は11社ランクイン(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 16:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/86494457b3ad248af83c5c88e5db1512a1a06ddb?source=rss" target="_blank" rel="noopener">千葉・流経大柏高サッカー部に記念品　選手権へ「国立に忘れもの取りに帰る」(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 15:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e72d515793daabcd67e01264b7d7a6fd39047072?source=rss" target="_blank" rel="noopener">冬のボーナス予想額63万6000円去年より1万1000円上回る　千葉銀系調査(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 15:27</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/72a595345f5bd8a7b9cdc8950a88a5312bae46d8?source=rss" target="_blank" rel="noopener">袖ケ浦市で自動運転バス　公共交通の維持に向け実証運行中　一般客乗せレベル2(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 14:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/98c3ba2d47593e2a4ec9f1e370bfbdba868ced51?source=rss" target="_blank" rel="noopener">柏の夫婦殺害放火事件　79歳被告に無期懲役　「生涯かけて償いを」　千葉地裁(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 14:28</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4b31606e1d623d77140138345dc21ef3ceb8b1bc?source=rss" target="_blank" rel="noopener">貴重な白鳥の飛来シーンも！　印西市・本埜白鳥の郷 小学生が白鳥守る活動を体験(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 18:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7f448dd66bf4b5e4d409846c4c46cae49837e65f?source=rss" target="_blank" rel="noopener">市原市の雑木林に男性の遺体を遺棄したか　30歳男を逮捕　千葉県警(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 18:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a3a4d60630ba5214d0730d9093411625b9f97f52?source=rss" target="_blank" rel="noopener">台風被害からの復興進む千葉・養老渓谷　滝の絶景と味わうモミジやカエデが見頃(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 18:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/169e3b237bbfcc9c63fe01319e66079a50fff54f?source=rss" target="_blank" rel="noopener">豪雨に負けず開催決定！　千葉県フラワーフェス　2027年1月にそごう千葉店で(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 17:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7fd04a262abae99c383661757a847baac26061f7?source=rss" target="_blank" rel="noopener">地元千葉・八千代市でオリックスドラ6千葉投手「学んできた事発揮し活躍したい」(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 15:27</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7164a3ee42da91c3ecd6699895a80f90cba553e6?source=rss" target="_blank" rel="noopener">地域福祉の向上を　生命保険協会千葉県協会が福祉団体に福祉車両や募金を寄贈(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 15:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/348b00776c0adbd9bc093bc5b8eff5d8c01cbe21?source=rss" target="_blank" rel="noopener">財布・腕時計など約300万円相当盗んだか　17歳の少年2人を逮捕　千葉県警(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 15:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e9e45501d6886a71e4e9652c36fb44055f5296f5?source=rss" target="_blank" rel="noopener">千葉市の路上で男性倒れる　首に複数の刺し傷　事情知るとみられる人物確保(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 14:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4c2b7a44abd57a2a6ae07e111edf7eb5e628fac8?source=rss" target="_blank" rel="noopener">「日本を代表する選手に」ソフトバンク育成11位の神谷虎之介選手が柏市で決意(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 14:37</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fab0ccf2499bcb7c4b8c8481ef1a1afbe36c16e1?source=rss" target="_blank" rel="noopener">流山市「ツーリズムアンバサダー」新設　初代に俳優・仲村トオルさん就任へ(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 14:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/81181b60286e7abab873748e2adadae2b5a80027?source=rss" target="_blank" rel="noopener">関東屈指　君津市・亀山湖で紅葉見頃　クルーズ船から楽しむ晩秋の絶景(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/125d66f02f0c1a54d0e0f5567c4d60bda4e20118?source=rss" target="_blank" rel="noopener">「全員バレーで日本一目指す」敬愛学園女子バレーボール部が春高に向け決意語る(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 17:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/90efb7a7d91714307aa94a64b800fe84f098b045?source=rss" target="_blank" rel="noopener">「貪欲さ出していく」　巨人6位指名の松平投手　地元の千葉・市原市で意気込み(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 17:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3825fe86037f873dd93449454ea1884d55d6ee9e?source=rss" target="_blank" rel="noopener">台風で川がせき止められ浸水…酒々井町が仮水路を整備へ　2027年1月中を目標(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 17:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/36717f48ce96473734026ddf305a642699a843fa?source=rss" target="_blank" rel="noopener">千葉市緑区のアパートに女性遺体　元交際相手の男逮捕(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 17:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/64f31bc39611af6ff22ce841f418e99e6b5336b3?source=rss" target="_blank" rel="noopener">千葉10月有効求人倍率1・00倍　前月マイナス0・01　2カ月連続1倍上回る(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 17:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5d0626359c2851dcdb6109cb7278d67cf3c1b51a?source=rss" target="_blank" rel="noopener">千葉市のアパートで20代女性の遺体発見　知人男性から事情聴取　殺人の疑いも(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 17:44</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/150220df2394ec59d715a2a931a603eddc961e8c?source=rss" target="_blank" rel="noopener">警察署から拳銃と銃弾盗んだか　千葉・印西署の巡査部長逮捕　「身に覚えない」(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 17:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/364154886965baecf626f09a26ec656343fc5f56?source=rss" target="_blank" rel="noopener">国民民主党　2027年4月の千葉県議選に現新7人擁立　公認候補が政策語る(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 15:28</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e6621bc60220ba553c69fc1a1d4e661a2e8da3fa?source=rss" target="_blank" rel="noopener">東京ディズニーシー「インディ」1年3か月ぶり再開　“ミセス”メンバーも登場(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 15:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1cd07f3a1df2b4a5c0c6c63e4f9c9169882c7cf8?source=rss" target="_blank" rel="noopener">「聞こえない」をスポーツで体感デフサッカー日本代表選手が母校市船で特別授業(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 15:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/883507bfa4c5d0f37335af0a90ea9748cd134ae9?source=rss" target="_blank" rel="noopener">成田市議会で問責決議案を可決　不動産投資商品「みんなで大家」疑惑市議2人(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 15:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1eee0e95f6d393cea61e27b23905c0ddd60311be?source=rss" target="_blank" rel="noopener">鴨川メガソーラー問題　違反伐採箇所の苗木「植栽」2027年春に完了見通し(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 14:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ac55984723d8061cfd5e9f76bfe1d3bff58c102a?source=rss" target="_blank" rel="noopener">千葉県管理道路23区間で通行止め続く　台風25号からの復旧長期化(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 14:49</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/92430dbf3ce8ae3861b78421d76b3f9e85cc97c8?source=rss" target="_blank" rel="noopener">千葉・八街の住宅で強盗致傷　3人組が現金約2400万円奪い逃走中(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 14:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f05a6b99d2c6609561e5c58ffc34cda76c94ee86?source=rss" target="_blank" rel="noopener">無保険の電動キックボードで物損事故起こし逃走か　34歳男逮捕　千葉県警(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 14:48</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5df3f90724f385791daf733011fdb425b1ef8724?source=rss" target="_blank" rel="noopener">河川改修や道路整備求める要望書　気候変動踏まえ茂原市など市町村が千葉県に提出(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 19:27</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/26eece5558358d2dc4a65cd3c935251ceed6895a?source=rss" target="_blank" rel="noopener">「災害時でも警察力維持へ」　警察車両の緊急移動訓練　豪雨被害教訓に千葉県警(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 18:33</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b7e9216ff5bfdc6a7ae0d74b68fe51b0d49d8d90?source=rss" target="_blank" rel="noopener">小学生が「ベースボール5」体験　野球・ソフトボール原型のスポーツ　千葉市(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 18:28</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/16ea4a8192860be5de1dcfe143f8e5dbcc73e6d4?source=rss" target="_blank" rel="noopener">千葉・銚子で住宅全焼　焼け跡から2人の遺体　70代母と50代娘と連絡取れず(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 18:23</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fc9d08275161660325cfdbe8645ba70ca784d288?source=rss" target="_blank" rel="noopener">千葉都市モノレール　新車両デビューで記念乗車会　記念ヘッドマークも(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 18:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/305e81bb8a3ccaf3c4e57a4534d79721c6f6cc2c?source=rss" target="_blank" rel="noopener">電気代月1万41円は全国超える千葉県　県民の9割が暖房我慢　布団で防寒対策(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 18:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0839abf84f4878dcaf78e660108a09dc937d63d0?source=rss" target="_blank" rel="noopener">千葉県公立学校のいじめ認知5万1683件　不登校は1万8573人で最多更新(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 17:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/84676213fba43628056f7b13f97ea67585ac794c?source=rss" target="_blank" rel="noopener">サンタクロースが飛行機で登場！　フィンランドから来日「メリークリスマス」(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 17:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/be9fc7725e9c4b56743515ca8bbd322b626d1697?source=rss" target="_blank" rel="noopener">千葉・柏で88歳男性はねられ死亡　私立高校教諭の女逮捕　「対向車が見えて」(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 17:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/29d5461a25f74b9327faed0424da49fd4bd38e4f?source=rss" target="_blank" rel="noopener">成田空港土地収用に向け最終調整 空港会社社長「しっかりと思い受け止め進める」(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 17:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9a67ab9d6a3d5d92d7e17335410063703ae74064?source=rss" target="_blank" rel="noopener">千葉県「地域産業クラスター計画」案に新たに「マテリアル」「港湾ロジ」追加(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 14:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c705db2645a557703c3def9d6fdb578e91895a68?source=rss" target="_blank" rel="noopener">念願の関東初制覇から更なる高みへ！　千葉・八千代松陰の軟式野球部が喜びの報告(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 14:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3dda5bb59fb68acb3fc52d1ca2ccc4e7508ecd62?source=rss" target="_blank" rel="noopener">音のない世界で表情・身振り使い対話楽しむ　千葉・船橋市の中学校で体験授業(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 13:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/722b9596df0967c3d4f2100790b639191e9704b6?source=rss" target="_blank" rel="noopener">豪雨と台風で被災の千葉「旧外房有料道路」　復旧完了まで約3年の見通し(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 12:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f1512078a69e6ebcb21ed9bc1ce6920cb20df37e?source=rss" target="_blank" rel="noopener">歌手・新浜レオンさんが一日店長　成田市の和菓子店　限定商品手渡し交流(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 12:48</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/69877b2978fc2ae1f03eb10c6760131ec1d66512?source=rss" target="_blank" rel="noopener">怪しげなキャラが「闇バイト」に警鐘　匝瑳市の中学生に感謝状　千葉県警(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 17:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4e8ca4f697ef87877cd5d72a9922943032d589b3?source=rss" target="_blank" rel="noopener">柏市の夫婦殺人・放火事件　被告に死刑求刑　千葉地検「理不尽極まりない」(チバテレ)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 17:35</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

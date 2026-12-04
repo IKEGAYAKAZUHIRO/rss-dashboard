@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-05 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">MBSニュース</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/mbsnews/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cbd8d744956a3a57e68aa31d715f0a66461eb167?source=rss" target="_blank" rel="noopener">【近畿の天気】5日（土）は今年最後の小春日和か?　日中は晴れて日ざし暖か　夜は北部から傘の出番に(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 19:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/61714e27d5b66edd2598ca6e5fa164390c9670e5?source=rss" target="_blank" rel="noopener">焦げ臭く白煙立ち込める火災現場　防災スペシャリストに聞く「鎮圧に向かって5～6時間かかる」「気になるのは風下側、飛び火に警戒を」大阪・藤井寺市で長屋火災(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 19:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/61b0c712e3872ae050f7334053c12ed5680033e2?source=rss" target="_blank" rel="noopener">3歳娘をスマホで殴打髪つかみ振り回し…柵に叩きつけ ”虐待死事件”で33歳父親を殺人罪で起訴 大阪地検(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 18:37</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7c6922cb7a8e0966b7c9fe2878d57baac147ef37?source=rss" target="_blank" rel="noopener">【速報】再審の初公判は“来春ごろ”の見通し 滋賀の強盗殺人「日野町事件」弁護団が明らかに 無実訴える男性は服役中に死亡　検察は有罪立証せず「無罪」言い渡される見通し(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 17:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c5bc1c6f2b45b7b44508442f2c2391d4f4923096?source=rss" target="_blank" rel="noopener">海外での同性婚「日本でも有効」と家庭裁判所が判断　山下貴司法務大臣「現行の規定にのっとり適切に対応」尼崎市「国からの業務内容に基づいて実施している」(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 17:38</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/eac3f72689743501b0b6057b716f05f7acefddeb?source=rss" target="_blank" rel="noopener">「容疑者とはギャンブル仲間だ」大阪・ミナミでバカラ賭博か　摘発された店の自称経営者を逮捕(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 17:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b93e68f9574bb28b6ea630e37f153c720c650d2f?source=rss" target="_blank" rel="noopener">神戸市長「山が海に迫って可住地面積が限られている」「行動変容求められているのでは」全国初の“マンション空室税”条例案が可決(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 17:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/95de080a723cde57b0977fa8b5d4385b0120a1eb?source=rss" target="_blank" rel="noopener">約2時間“直立状態”で狭い柵に閉じ込めたか…3歳女児死亡めぐり両親を監禁疑いで再逮捕　体に50か所以上のあざ　大阪・枚方市(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 17:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7bc96f15669538eebb507bb4d978ecf8df69db6d?source=rss" target="_blank" rel="noopener">【速報】藤井寺駅近くの住宅街の長屋で火事 「家が燃えている」と通報 消防車１５台が消火活動中 大阪・藤井寺市(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 17:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d85dcc72b730ad8cfd0b86d6570af3c72795f6b7?source=rss" target="_blank" rel="noopener">【速報】長屋火災「家が燃えている」炎と黒煙あがる　付近に世界遺産の古墳も　大阪・藤井寺市(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 16:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/47d69aaac74a49d2ac72ef81d9b9d17e067939ad?source=rss" target="_blank" rel="noopener">【解説】投資目的は抑制できる?全国初の「マンション空室税」条例で神戸市どうなる　課税額は?6年前のタワマン規制との複雑な絡みを指摘する声も…(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 12:33</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4ca2afaa7fd7a78efde52e9228728a6bd1d5f5d2?source=rss" target="_blank" rel="noopener">走行中の列車がクマと衝突　線路上に複数のクマの目撃情報…猟師ら同行で車両など点検　南海電鉄高野線一部区間で一時運転見合わせ　(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 12:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9cff27abe5150c30a753b21e410dfd7b662aed8e?source=rss" target="_blank" rel="noopener">全国初・「マンション空室税」条例案可決 投資目的とみられる空室の多さを問題視　住民票なしなら一律0.7％＋上乗せ課税 神戸市議会(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 12:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/782ea2a439c1800aa49d5d4fc3a4325a09629b8b?source=rss" target="_blank" rel="noopener">暴力団組員と隠し…キャッシュレス決済の本人確認完了させたか「八代目会津小鉄」組員を逮捕　本部事務所を家宅捜索　滋賀県警(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 12:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c00bbd70f8622240e7141fcebc63621ee132639e?source=rss" target="_blank" rel="noopener">【国内初】海外での同性婚「日本でも有効」認める判断　神戸家裁尼崎支部「外国で有効に成立した婚姻は国内でも有効…同性婚の場合も有効に成立」(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 12:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d7561d45d22e6e5f39cea2e2872098732aa11b2c?source=rss" target="_blank" rel="noopener">両親を監禁の疑いで再逮捕「暴力はしつけの範疇超えていた」父親が供述　母親は取り調べに「言いたくない」【枚方・3歳児虐待死事件】(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 12:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f41774d8931f3dbc86a5628ceb7c83f061b663fe?source=rss" target="_blank" rel="noopener">【サッカー大学選手権】関西王者・京産大は筑波大とドロー発進　次戦は早稲田大と激突　Jリーグ内定の小野成夢主将「日本一にむけて成長できるチャンスを貪欲につかみにいきたい」【スポーツの魅力】(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 11:23</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ee0c552f00f3602cd29d83b19ed3127bbc1b16dd?source=rss" target="_blank" rel="noopener">全国初の「空室税」条例案が神戸市議会で可決　評価額の0.7％プラス上乗せ　都心マンションでめだつ空室(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 10:34</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2f8b0c5a1de8317585a512cd95f37ce93662151f?source=rss" target="_blank" rel="noopener">リニアのトンネル掘削率「25%程度」 JR東海・丹羽社長「プロセスを丁寧に進めていく」トンネル掘削までに非常口の構築などが必要と説明(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 09:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7dd26bf5bee69ad30563b8828f68c5a0b1e35d36?source=rss" target="_blank" rel="noopener">列車がクマと衝突し運転見合わせ 周囲からクマとみられる鳴き声も…南海電鉄高野線(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 07:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5d0fe4d7b137e709f410691e280971e6e3c323e0?source=rss" target="_blank" rel="noopener">和歌山のシンボル『梅』にも被害広がる　木を食い荒らす害虫クビアカツヤカミキリ　「農業がピンチ」県が対策本部(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/57e8d6f42540a7524aaa908ee733a68bf184340b?source=rss" target="_blank" rel="noopener">【関西初】京都府のカスハラ防止条例案　どこからがカスハラ?専門家指摘する「グレーゾーン」は　罰則ナシでも意味はある?(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dca40725279dfb59bf5d6f1461b4a26a81b1dffa?source=rss" target="_blank" rel="noopener">「消えた銘板」トンネル・橋からの盗難相次ぐ　”揮毫”で復元不可能なケースも　兵庫県内14か所30枚のプレートは被害総額約650万円　誰が…何のため?(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dff20129d346c132f2fcf089bd045bafbb56b8ef?source=rss" target="_blank" rel="noopener">【速報】3歳長女殺害容疑の父親「しつけの範疇超えていた」…暴行放置で死なせた疑いの母親は「言いたくない」と黙り込む　大阪・枚方市(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/44ada5a121d6520705f3d2afbd84dd3a03098a5f?source=rss" target="_blank" rel="noopener">12月9日ごろから10年に1度の極端な気温　北海道オホーツク海側は「かなりの低温」　近畿など関東甲信から西は「かなりの高温」　気象庁が「早期天候情報」発表(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 04:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ac1d0a52e6e069c0d5970b601ff4488852923264?source=rss" target="_blank" rel="noopener">【近畿の天気】4日（金）は天気回復　日ざしの温もりにホッと　日中以降は雨傘の出番はなさそう(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 19:33</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2478c64322ac143b499e9a37fb9b2dcc61edb18d?source=rss" target="_blank" rel="noopener">“信号無視や蛇行運転”バイクで暴走行為繰り返した疑いで少年ら20人摘発　行き先は“心霊スポット”か　大阪(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 19:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5f3d53475755035fa0e2a672dcc99d75e197e46f?source=rss" target="_blank" rel="noopener">息子に熱湯浴びせたか…母親の逮捕受けて兵庫県と児童相談所が会見　娘に対する“虐待疑う通告”が過去3回(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 19:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9a7c8b78569628273c111f677ea57c1c9c20e00f?source=rss" target="_blank" rel="noopener">大阪でギャンブル依存症対策の実証事業　本町のオフィス街に相談室など設置　依存症関連の展示も(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 17:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/70891fae82c4f5dcb8f46ce8e1d5a1b825365b1d?source=rss" target="_blank" rel="noopener">「検察なめんなよ」取り調べられた男性の認識は…「脅されている感覚なく、怖くもなかった」と弁護側が主張　特捜検事の取り調べを問う裁判(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 17:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f81417bbd5db5422bf4c0498dcfa4aa25be6efcd?source=rss" target="_blank" rel="noopener">シャワーで熱湯浴びせたか　生後6か月の長男は全身45％『やけど』重傷　24歳の母親を傷害容疑で逮捕　兵庫・姫路市(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 17:38</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/19df8a3c1dc504da0e40da295c6b7c871b898eee?source=rss" target="_blank" rel="noopener">大阪の高齢者施設でインフルエンザ集団感染　80代と90代入所者2人死亡　岸和田保健所管内　インフルエンザ流行、大阪府は『注意報レベル』に迫る(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 17:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/eee1c6969b5b13751d7c167527e27d22354dc552?source=rss" target="_blank" rel="noopener">【速報】1億5000万円余りを“脱税”　京都・嵐山の豆腐料理店など経営　男を所得税法違反などの罪で起訴(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 14:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/23aeda539d2d58cc7521df5a2963c294a6f924c2?source=rss" target="_blank" rel="noopener">インフルエンザ流行 大阪府で注意報レベルに迫る 河内や泉州、大阪市西部・東部すでに注意報レベル越え(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 14:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/be3e2072f36566bee4df3cbaa1a3d3fc3dbede59?source=rss" target="_blank" rel="noopener">【速報】 岸和田保健所管内の高齢者施設でインフルエンザに45人感染　入所者2人死亡　大阪府、インフルエンザ注意報レベル近づく(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 14:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9f53b46b3afc49b2cdc8574267f319267279484b?source=rss" target="_blank" rel="noopener">「検察なめんなよ」大阪地検特捜部の“どう喝的取り調べ”　受けた男性の認識は「脅されている感覚なかった」(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 12:34</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e10d57652198818eb55ea1fa675d94898a3c5d9a?source=rss" target="_blank" rel="noopener">55歳の住人女性が死亡…兵庫・明石市で住宅火災　女性と2人暮らしとみられる91歳母親もけが(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 12:33</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/88c35e9250631e1115a5126816b5e7cd82015629?source=rss" target="_blank" rel="noopener">詐欺容疑で再逮捕の前阿波市長、だまし取った金を「交際費」に使用か　共謀した課長「指示に逆らえなかった」趣旨の供述(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 12:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8a08ecd2ef2ed8df29875da6d0ad98fe32ee731f?source=rss" target="_blank" rel="noopener">兵庫・宝塚市が職員２人を懲戒免職　市民の介護保険料など約160万円横領　30日間の無断欠勤も(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 10:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1a58c8f8a32bc0c05c4be167c9117346153a6560?source=rss" target="_blank" rel="noopener">京都銀行に不正アクセス　約１万人分の個人情報が漏えい　26人は免許証やマイナカードのデータも(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 09:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f0205fb30e293972cc9829bcafae0831f0a9c2ed?source=rss" target="_blank" rel="noopener">「家の換気口から炎と煙」…兵庫家明石市で住宅が焼ける火事　1人死亡1人けが(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 09:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1f5384b9adce371f3234d646948d38c8c08d4d23?source=rss" target="_blank" rel="noopener">コロナ支援の補助金1億円だまし取った疑い プラスチック加工業の男再逮捕 1億1300万円の所得税脱税などの罪で起訴　大阪地検特捜部(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/91ae1391e4bfe4a80bd3b283f75de831e65e0ae1?source=rss" target="_blank" rel="noopener">無資格で犬や猫に注射　ペットショップ運営会社の代表ら4人に罰金50万円～70万円の略式命令　大阪簡裁(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/91a6ac9c10b94f8e97fae2ace1cbf87a61d22d6c?source=rss" target="_blank" rel="noopener">畑で小豆の脱穀機に腕をはさまれ79歳男性が死亡　近所の女性が発見　兵庫・丹波市(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 20:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5e183eecc93b7cb60fbc9df9efde35cfbebcfaa1?source=rss" target="_blank" rel="noopener">【近畿の天気】3日（木）は天気下り坂　午後は各地で傘の出番に　雨は降っても暖かい！?(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 19:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/acb664910f50453a2270c946dbf2f3753809f53d?source=rss" target="_blank" rel="noopener">【最高裁が初の判断】容疑者にスマホの“ロック解除のみ”させ捜査機関がデータ抽出は「違法」　5月施行の新捜査手法…制度自体は違憲ではないと判断(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 19:34</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/eeef8b1270119538795c74e9e317084e28d4fda3?source=rss" target="_blank" rel="noopener">私立高校の「学費滞納」割合　大阪府が全国2番目の高さ　免除額超えた費用「経営成り立たない一部学校で入学金などに上乗せのおそれ」教職員らの組合が分析(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 19:34</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ec48508eb4af93f4cfb6babf8ca5ea5ea00c47a9?source=rss" target="_blank" rel="noopener">京大＆島津製作所がiPS細胞分野で共同研究「目標はiPS細胞を用いた治療をいち早く患者に届ける」(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 19:34</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/30c080ec1a1b09024800e4396cec0038ccc7456f?source=rss" target="_blank" rel="noopener">販売終了の化粧水「オバジC」横流しの疑い　廃棄物処理会社社員ら3人逮捕　約3000万円の利益か　ロート製薬「誠に遺憾」(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 18:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3d491173dd463a72e8223d46204ab1f2587ccf70?source=rss" target="_blank" rel="noopener">大規模災害に備え…大阪の指令所で新幹線の運行管理　東京の指令所に代わって「地震が発生した場合にも同じことができるように」(MBSニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 18:24</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

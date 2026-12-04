@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-05 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">帝国データバンク</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/teikokudb/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/09a9f1ab1e315da9937fff1573256c3068b0adb5?source=rss" target="_blank" rel="noopener">今年のXmasケーキ、平均4857円　 5年で約1000円上昇(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 10:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2d0a078fdb6cb1abc2c2bf1f198f3253fad4ddf0?source=rss" target="_blank" rel="noopener">AI時代で「写真」再評価へ　写真館の倒産が減少　市場もコロナ前水準に(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 10:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/62b67fcda36b8fb2e933dd17d655937951373118?source=rss" target="_blank" rel="noopener">SEの経歴詐称疑惑を告発されていた、エンジニアのミカタなど17社が破産手続き開始決定(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 16:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2b2613a31eb64e7799e42f91d0e94da4d4f5f621?source=rss" target="_blank" rel="noopener">綿糸製造を手がけていたKBツヅキ（愛知）が破産へ(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 12:29</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6a908327c7bed26b0fb54c672a466b26d97625ef?source=rss" target="_blank" rel="noopener">食品スーパー苦境、 3割が「赤字」　「特売」「値下げ」限界に(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 10:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/77a9a278d72b701ec87751a98474853e23644d62?source=rss" target="_blank" rel="noopener">南部医理科100％子会社フィンガルリンク 　事業停止を従業員に通知(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 18:44</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4997a0e5ec2ab64ddbc7609570a54b14f9b6a227?source=rss" target="_blank" rel="noopener">SEの経歴詐称疑惑を告発されていた、エンジニアのミカタが破産へ(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 17:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8932f7a89bff3d4f72b9754aca75f3fdcc67970a?source=rss" target="_blank" rel="noopener">めん類製造を手がけていたマルニ食品(宮城) が民事再生法の適用を申請(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 15:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5c2c1ceffd668e28b2aa87e09c51f2ae3fbb24fa?source=rss" target="_blank" rel="noopener">飲食料品値上げ、2027年は4000品目超 「減税前」ラッシュに(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 09:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d0079859854ce3b933aa386e391d73a71d38f73c?source=rss" target="_blank" rel="noopener">元東証スタンダード上場の昭和ホールディングス、更生手続き開始決定受ける(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 08:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bd600d1a5d3aa44272d7dae1b1b072c9cd324af6?source=rss" target="_blank" rel="noopener">お台場「オワコン説」は本当か 人流1割増でも見えた“街の変質”(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/415d46fbc633961b5414884483f1c548cf8ec908?source=rss" target="_blank" rel="noopener">【負債合計約51億円】ペットボトルリサイクル事業者のウツミリサイクルシステムズ（大阪）など2社が民事再生(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 11:49</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4cc7ecf3292b53a1a6ef6fcc861aa4a395fa80c4?source=rss" target="_blank" rel="noopener">債権者1000人超、iPhone転売ビジネスでトラブルとなっていたO.S.Aが破産(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 11:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/39c52ec65773da154b4dc61f412a0c335730944b?source=rss" target="_blank" rel="noopener">横浜中華街の中華料理店「大珍樓」(神奈川)の元運営会社が破産(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 10:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/53938ef3316c0ff7472718f241b54bf1e57cda18?source=rss" target="_blank" rel="noopener">女性社長比率は9.0％、6年連続で過去最高を更新　～「徳島県」が5年連続でトップ　四国3県が10％を上回る～(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 10:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/19274b953af4757dc8d0e946cec5f698b3af2abb?source=rss" target="_blank" rel="noopener">タイ料理店「ティーヌン」など運営していたスパイスロードなど2社が事後処理を弁護士に一任、自己破産申請へ(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 10:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/782f4420fa5a4d959a39105fd247bda557bb76c1?source=rss" target="_blank" rel="noopener">金利上昇の影響、企業の58.5％が 「マイナス影響の方が大きい」(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 10:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7134d8664a8b457a9a79e5f3d18506aff7b13a90?source=rss" target="_blank" rel="noopener">2027年正月おせち、平均2万9296円 半数超が「値上げせず」　「値上げ疲れ」価格に反映(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 10:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fdf7bd56e1ae1cbf0c37186221f271b6d0fcd658?source=rss" target="_blank" rel="noopener">もやし、カット野菜の製造販売を手がけていたサイキ食品（埼玉）が破産開始決定(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 10:14</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6139f10df478524fe3fd5bcedf2839fbf520d77e?source=rss" target="_blank" rel="noopener">日本企業の「後継者不在率」は49.2％、初の5割割れも改善鈍化　「同族承継」5年ぶり増、脱ファミリーは足踏み(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 10:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d97792cc1696daa8077c2b28456b4156d17df734?source=rss" target="_blank" rel="noopener">「後継者難」倒産、10月までに495件発生　年間で過去最多ペース　約半数が経営者の健康問題に起因(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 10:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ee1cb52f9832d04b8ca62cc4a5a1272a0484ba0d?source=rss" target="_blank" rel="noopener">社長の出身大学 「日本大学」が首位  社長の16人に1人が「日大」出身　若手経営者は「東大」トップ(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-19 10:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/88a542ce28deb409101643e2a411b8b524b49dbd?source=rss" target="_blank" rel="noopener">主要観光地の4割で訪日客減少　中国が首位の地点は29→2カ所に大幅減 ― 人流データ分析(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-19 07:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e008f9c80c1d9ae838c464ec539ccc884317548a?source=rss" target="_blank" rel="noopener">企業の53.6%が正社員不足　5年連続で5割を超える(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-17 10:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3243b6b499dcfb0aa940b9f45350751c1508f3d5?source=rss" target="_blank" rel="noopener">医療用機械器具卸の南部医理科が事業停止、自己破産申請へ(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-16 11:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6306cea2a4ee01913aa20d4ff9694cf90f4ca752?source=rss" target="_blank" rel="noopener">創業100年超、マグロなどの水産加工業者のHS(神奈川)が特別清算(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-16 09:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a9c91daad6e22c4303f98cf859d379702f30cb71?source=rss" target="_blank" rel="noopener">「社長＝文系」は思い込み？　社長の4割が理系出身、「工学部」が法学部を上回る意外な実態(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-15 07:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/963e45fcc6869520d4c87dc799ba34d9fc98164a?source=rss" target="_blank" rel="noopener">アフターコロナの社内イベント、「年賀状」「社員旅行」「新年会・忘年会」の減少幅大きく(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-13 10:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b1a3f338b0bf5aabb8f04981499cdeeeef9aaa86?source=rss" target="_blank" rel="noopener">ホテルとスキー場の運営を手がけていた横向高原リゾートが破産(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-10 16:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9996191841a2b5244e29d495a6f35ae676e21dda?source=rss" target="_blank" rel="noopener">物価高倒産は116件判明　11カ月連続で前年を上回る(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-10 15:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/51672c61d7a05bc3eb2762a8e4060c299bb8d6e8?source=rss" target="_blank" rel="noopener">人手不足倒産は56件判明　過去最多を更新(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-10 15:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b792fbe96e2626de078068e4f37310e6c5790d85?source=rss" target="_blank" rel="noopener">後継者難倒産は49件判明　2カ月ぶりに前年を上回る(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-10 15:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/897ab465a43ba80e19a23f520d61255fb16f4b47?source=rss" target="_blank" rel="noopener">ゼロゼロ（コロナ）融資後倒産は67件判明　2026年内で最多に(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-10 15:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a2b7eb6bd955a84330fec3417cec58b7b421070b?source=rss" target="_blank" rel="noopener">2026年10月の全国企業倒産は950件　年間1万件超えのペース(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-10 15:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6a250155e9c4b4338118b88cbb29c0dab6507ec1?source=rss" target="_blank" rel="noopener">相次ぐサイバー攻撃の影響も懸念、通販業者の倒産が3年連続40件越えへ(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-10 11:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/17746f874d4307dcc110cde2d9d664fd0930e7da?source=rss" target="_blank" rel="noopener">26年9月のカレー物価、1食342円　5年ぶりに前年割れ　コメ価格高の収束が下押し要因に(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-10 10:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2edfe3e29a33993d7d957b457aa1b00836350a30?source=rss" target="_blank" rel="noopener">豆腐店の4割が「赤字」 「値上げだと売れない」、倒産・廃業も増加　「特売の目玉」が経営圧迫(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-09 10:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/690979352b60aec7f83c70feae5ba588256f6462?source=rss" target="_blank" rel="noopener">「安い給食」脱却へ　給食企業の倒産が大幅減、前年の半数に低下(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-06 10:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fa6991a62697fa09f0e811aae7dda8fe34f03ac3?source=rss" target="_blank" rel="noopener">電動バイクのシェアリングサービス「Shaero」運営のシェアード・モビリティ・ネットワークスが特別清算(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-06 08:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/46be8e9da53f70ca7d1c2ef73173c90b330ae975?source=rss" target="_blank" rel="noopener">国内景気は2カ月ぶりに改善 ～ AI需要の広がりと生産・設備稼働の上向きが下支え ～(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-05 13:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b4cd817889c5e49ba829bd8dd2201f778bca2060?source=rss" target="_blank" rel="noopener">明治14年創業、布団打ち直しの花嫁わたが事業停止(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-04 15:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/da277278ac88f16f009ca8c2cf817c574b24a972?source=rss" target="_blank" rel="noopener">企業の平均借入金利1.37％　4年連続上昇、コロナ禍前の金利水準に戻る(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-04 10:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6d1a94ef5456bd9d2a01cdefcf76323ee28dd8aa?source=rss" target="_blank" rel="noopener">会社更生法棄却、障がい者向け就労支援の加算金を不正受給していた「絆ホールディングス」(大阪）など5社が破産開始(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-04 09:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/82dcd433b06c55bdfe6e3d91b8cab998d0bdd22c?source=rss" target="_blank" rel="noopener">「千葉豪雨」の日、帰宅時間に何が起きた　夜の千葉駅に「帰れない人」8割増(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-04 07:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/600b2231ff6604b5b0e45369e61330030ae2b46a?source=rss" target="_blank" rel="noopener">「安いもやし」限界　「もやし製造」5年間で13社が消える　経営は7割が「業績悪化」(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-03 07:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/db05770d645791b01b5d59ed6698073a1789aaae?source=rss" target="_blank" rel="noopener">「債務超過」の民間病院、3年連続で増加　25年度は6割が営業赤字、利益率平均は3年連続でマイナス(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-11-02 10:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8395ccf134523a1d1cc38e8d68ea2537220c35af?source=rss" target="_blank" rel="noopener">飲食料品値上げ、年間2万品目超え  11月は1477品目　秋の「値上げラッシュ」は一服(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-10-30 09:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9e6a9f6f434fe8215d2271e3bfb9a14cc5c852ad?source=rss" target="_blank" rel="noopener">事業存続型倒産は4年連続の増加(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-10-29 10:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c6de46b9257e93d1ad9eaf2579ff6a87b2be6d32?source=rss" target="_blank" rel="noopener">横浜港周遊船「ロイヤルウイング号」を運営していたKR企画（神奈川）が特別清算(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-10-28 09:29</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ab7c4377f27a6ad77bd9d295bf98a9839ea4ffcf?source=rss" target="_blank" rel="noopener">カスハラ対策、企業の3割は未着手　対応方法に課題　被害企業は15.3％(帝国データバンク)</a>
+        <div class="app-muted text-xs mt-1">2026-10-26 10:00</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

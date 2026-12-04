@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-05 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">両丹日日新聞</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/rtn/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5f11b4efebbdb3044cc3f5b0eb95f37fb4c8eecf?source=rss" target="_blank" rel="noopener">火災救助の対応力向上へ　6消防本部が特別警防訓練　互いの技術学び合う／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 06:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1a83025765485706c50d284918d1799bee8a3cb8?source=rss" target="_blank" rel="noopener">若い感性光る120点　福知山市内高校生のアート展　13日まで市丹波生活衣館で／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 18:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9f1ad3a0d90367b28590a530ae541ad3ba7b790c?source=rss" target="_blank" rel="noopener">天然の良港が育む海の幸　宮津・舞鶴で味わう海鮮丼４／鮮魚店直営ならではのボリューム(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ea05ffa385fed36d3b141f961a1a17403254ca22?source=rss" target="_blank" rel="noopener">葉っぱ切り絵アーティスト、リトさんの展覧会　福知山城公園の3施設で5日から(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/feea55537e9348922de9c01fc99f6a6a59f037e7?source=rss" target="_blank" rel="noopener">希少なスーパーフード「タイガーナッツ」の収穫始まる　旧小学校を活用して栽培／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 18:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a2995e3ed7554ce5f5ef20b7182ef5f3b5482b64?source=rss" target="_blank" rel="noopener">天然の良港が育む海の幸　宮津・舞鶴で味わう海鮮丼３／味変が楽しい　”白い”一杯(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/567928b225409055bdfc1e347a2cb4af21b130fc?source=rss" target="_blank" rel="noopener">雲原産でそば打ち体験　地元内外から54人が参加／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 06:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5ad4f13f73cb9714e6578cc95868a686aeb967ce?source=rss" target="_blank" rel="noopener">小学5年生が英検2級合格　高校卒業レベル、毎日こつこつ学習を続け／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fc7498c52bc295b4a5164441dc1adbbf750f585e?source=rss" target="_blank" rel="noopener">天然の良港が育む海の幸　宮津・舞鶴で味わう海鮮丼2／舞鶴の旬の魚介が詰め込こまれた一杯(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8f700ca7fc9157f8545ed931b7a9005203f0fa43?source=rss" target="_blank" rel="noopener">迅速に良好な避難所整備　今年度中にマニュアル策定　京都府が北部で初の運営訓練／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 06:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6853b765d84ec884bd1a52a21655689244427f36?source=rss" target="_blank" rel="noopener">小春日和の師走に「歳末助け合い托鉢」　僧侶が協力呼びかけ／京都府福知山市　(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 18:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fd45383c1d22b8256590af224a495c9cdeb7101a?source=rss" target="_blank" rel="noopener">天然の良港が育む海の幸　宮津・舞鶴で味わう海鮮丼１／厚切り海鮮を豪快に　器からあふれるボリューム(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/773d88cd36194924f42d7379c4d473ca8c7d25fb?source=rss" target="_blank" rel="noopener">演劇でＡＣＰを啓発「自分らしく生き抜くには」医師らによる人生の寺子屋／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9b2fd6c080b887d0fdc9cf32a05d98a8a7db7d3b?source=rss" target="_blank" rel="noopener">丹波栗スイーツ盛りだくさん　福知山駅でモンパク開催　パイやタルトを求めて多くの人で賑わう／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 18:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e53046d831178b79755d444f399999ae92ae4f60?source=rss" target="_blank" rel="noopener">【キックボクシング】日本一決定戦のリングへ 南陵中3年の高橋海翔君／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ddcbf3589dcebc31b7f3f60ea76e9cc8365410d1?source=rss" target="_blank" rel="noopener">上司の多忙が根本原因　福知山市の不適正事務処理調査、第三者委が市長に答申(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dcf543a97d69f89e8fb2c6b93fbf6115f0b595e6?source=rss" target="_blank" rel="noopener">来年の干支・未をモチーフに藍染め作品制作　福知山藍同好会(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 18:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0d2404df95bdea4dff2e75387b148bdbb19bb1b5?source=rss" target="_blank" rel="noopener">70代のオヤジバンド「マキシ」　7年ぶり復活ライブ／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/445d0ded8d52bdfb60a5652f0acab6a5d260476c?source=rss" target="_blank" rel="noopener">地酒「大鬼」のラベルを手刷り　酒米作り30年の「大江で地酒造る会」／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 18:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c68c7e3f5e43ab0d7b28764a898dbfdb66ab449a?source=rss" target="_blank" rel="noopener">地域の特産知る機会に　中学生が「ムベ」を使った商品を開発／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dacbc44536b32c638c082d41bcef64b9b8836251?source=rss" target="_blank" rel="noopener">技術向上と防火意識啓発へ　地域に出向き実践訓練　福知山消防北分署／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 18:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3e5b18b3b479b8c726e9544e0719658986b1f16b?source=rss" target="_blank" rel="noopener">放火による焼失から3年－愛宕神社の再建工事進む　来春完成へ上棟祭／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 06:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dfc8a2d32efb954108f24b9d659f6c8189e9c007?source=rss" target="_blank" rel="noopener">自らの卒業証書を手漉き　大江小6年生が和紙伝承館で簾桁動かし／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 18:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3e28e1f6c404a6b4f169bc8e213625d4cb2dbdd3?source=rss" target="_blank" rel="noopener">若者の声を聞かせて 市議らが高校生と意見交換／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 06:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1b725ef20e284cea6ad70b03c94e4c11292d1054?source=rss" target="_blank" rel="noopener">冷える丹波路に熱い走り 福知山マラソン、前年から1600人増の7401人出走(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 18:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/38b03aeb6e1016e5715a4bee7e5a4e317755dbf3?source=rss" target="_blank" rel="noopener">丹波栗スイーツ大集合　福知山駅構内で市内の13店舗が出店　29日にMONPAKU2026／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 06:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0de93b2c8d1af61ed5416ced9bc48acd18649880?source=rss" target="_blank" rel="noopener">地域医療に長年尽力　高尾医院・高尾嘉興院長に日本医師会最高優功賞 ／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-23 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3414bb9ed851a6cd696c150d74a5724684d2038e?source=rss" target="_blank" rel="noopener">価格高騰受け電材を寄贈　福知山電気株式会社が府立工業高校の生徒を支援／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-22 06:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/faf6014e54a33659b4fdee37969306c9198d19cf?source=rss" target="_blank" rel="noopener">気候変動時代の行政運営改革へ　事業実施時期など見直し　来年度から順次着手／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 18:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a4597f23709b740936b39aad6115d1488a354c79?source=rss" target="_blank" rel="noopener">迎春準備　手作業で会員が一つずつ、しめ飾り製作　福知山市シルバー人材センター／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 06:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0a71ad5cafcd2ae4ea55262efcc6aebfd51d7ce3?source=rss" target="_blank" rel="noopener">全国高校弓道選抜に出場　大江高1年澤田選手／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 18:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6bf4b548b4a95afecefd44e1329bb0ddf3d0f1ff?source=rss" target="_blank" rel="noopener">福知山初の快挙、南陵男子が全国中学校駅伝大会出場　京都府大会で初優勝し(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 06:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a95f90672de0a0ec8fd39f9748021cf2daf39732?source=rss" target="_blank" rel="noopener">高校バスケの最高峰、悲願のウィンターカップ出場へ　府北部勢で初出場　福知山成美女子バスケ部／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-19 18:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/084ba12c6a4da634fccc73b1106d2a31be73ad33?source=rss" target="_blank" rel="noopener">空き家に関心を持ってほしい 「自宅の将来を家族で話して」 鴨野町で空き家対策セミナー／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-19 06:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8aa718f8d41d216434f6db87953a3a49cabee6c4?source=rss" target="_blank" rel="noopener">境内や参道の550本が色鮮やかに　「丹波のもみじ寺」長安寺で紅葉が見ごろ／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-18 18:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/176ca6366971aedbf0f51c0d7fc4a27692c309a1?source=rss" target="_blank" rel="noopener">走れ！ 魔改造パイプいす　社内外の4チームが参戦し23日にレース　精密機械部品製造業のコアマシナリー／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-18 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ca13e151d81f441acf834d6f996e2eacdbcf7a19?source=rss" target="_blank" rel="noopener">「福知山マラソン」フルマラソンに8279人がエントリー　コロナ禍前の水準に迫る／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-17 18:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bd90dd4c09e230b959e186ac97ae2aea2e319f9a?source=rss" target="_blank" rel="noopener">福知山市出身の元十両・千代栄の化粧まわし展　福知山城天守閣で開催(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-17 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e930c0bdbbf95c3faf2b17a6dde0561abcd3305d?source=rss" target="_blank" rel="noopener">養泉寺本堂にランウェー、藍染め衣装のモデルに喝采　地域の文化を生かしたファッションショー／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-16 18:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cb5396545a44166088487e3de217c5399492a74b?source=rss" target="_blank" rel="noopener">雪氷作業の安全を祈願　20日からの対策期間控え　ネクスコ西日本関西支社／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-16 06:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/83b2bbb7abf0f43c8bec87ca1db228929b4a3382?source=rss" target="_blank" rel="noopener">黄金色に輝く大イチョウ　深まる秋景色に見物客も　夜久野町額田／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-15 06:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2f2f2cf4b282cd7f300053858bfa1ccd2704a8f8?source=rss" target="_blank" rel="noopener">2年連続で由良川のサケ稚魚放流中止　遡上数減り、移入卵もなく／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-14 18:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6e03eaa03f4b425e123a10b6270317020836ed5b?source=rss" target="_blank" rel="noopener">「夜久野のみらいを創る集い」前に中学生と大学生が交流深める　活発な意見交換へ弾み／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-14 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7b8148dd783f7276adaf5f20a1ee856e00f08d24?source=rss" target="_blank" rel="noopener">西日本鉄道OB会の「生きがい作品展」　蒸気機関車の写真や模型電動者などの特別展示も／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-13 18:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a7b08a0ac5a7ebf744f2ddfc6e49ab3c1d526614?source=rss" target="_blank" rel="noopener">工夫凝らした事業をPR　福知山市商工会の8事業者が合同記者発表会／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-13 07:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/66c381123db9f43f6a9634324a696a48466a63c6?source=rss" target="_blank" rel="noopener">資源回収やまつりのサポートなど　地域行事支える活動で桃映中学校が区内の住民たちから感謝状受ける／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-12 18:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0700287dcbc4d209c8ebc8720db082766fd0e1aa?source=rss" target="_blank" rel="noopener">来客の笑顔励みに20年、福知山の人気店「洋食の神戸屋」が閉店決意　料理一筋70年の海邉さん(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-12 06:33</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/674e4289d8cc68a80dff91f85f199436d57f281f?source=rss" target="_blank" rel="noopener">ハーモニカ歴80年、89歳の木村さんが熟達のメロディー披露　敬老会で若者らの歌声を伴奏／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-11 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/26b5dc63c7012bb516b247af0c26c9794a849d96?source=rss" target="_blank" rel="noopener">古里の桜を守りたい　福知山市に18万円を寄託　京都市内在住の阿曽さん／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-11 06:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a8eb591725146ce1efaacb31eb654d0d2b5b17d8?source=rss" target="_blank" rel="noopener">京都府内初　タクシー事業者の慶和が障害者雇用支援で「もにす認定」を取得／京都府福知山市(両丹日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-10 18:20</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

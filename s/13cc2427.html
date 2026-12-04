@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-05 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">週刊大阪日日新聞</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/osknichi/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/29912ad38741d2f0184dec982078dc5c1a3a285f?source=rss" target="_blank" rel="noopener">パティーナ大阪が世界一に選ばれた理由とは？　1泊20万円でも富裕層に選ばれるブランド戦略(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 18:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c21238309f9a6d7630beeb69ae4dd6d0f2e3c8ff?source=rss" target="_blank" rel="noopener">大阪観光局支援の「KLP塾」で若者が成長　「観光する側」から「価値をつくる側」へ　大阪IRを見据えて人材育成(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 17:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/60306e4dd19426a1f3b8a6955bc66b29613a3f4e?source=rss" target="_blank" rel="noopener">エスコン、箕面船場東に新規マンション用地取得　敷地1077平方メートル、駅徒歩7分(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 12:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9d2054e9fcafffa7c92111770258b092df92df3f?source=rss" target="_blank" rel="noopener">茨城の冬の味覚「干し芋」を大阪へ！カミナリとモモコが魅力をPR(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 13:34</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2924e3fbebc65f1fa2a6e1b74defc3d4b29606cc?source=rss" target="_blank" rel="noopener">平日も稼働率9割　人気の高級旅館はなぜ、時代に逆行するのか？　三重・志摩「ばさら邸」の哲学(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 12:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/12ea60b77d62f34508b892da584ae138663691a8?source=rss" target="_blank" rel="noopener">寝屋川の中学校、制服自由化2年目へ　新「標準仕様服」どう選ぶ？　初年度の実態から探る(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 12:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4f358072b81982bdc13d80d81f44e8ada4e6dde6?source=rss" target="_blank" rel="noopener">北川大介、英語でエルビス・プレスリー熱唱！演歌歌手の意外な魅力で観客を驚かせる(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 12:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/799726f7a52e4606a67d72bdd6123b2c2e13b427?source=rss" target="_blank" rel="noopener">大阪で薬物乱用防止大会開催！爛々・萌々と丸亀じゃんご・安場が夫婦共演(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 12:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8d1977f657bc3943ec9a8ba15685866dda6d0793?source=rss" target="_blank" rel="noopener">【脱構築】震災を契機に見いだした〝小さな平和と未来への教育〟(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 12:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ae635f01e187cc775d2cb795689d9294fe4b5761?source=rss" target="_blank" rel="noopener">「歌手に定年なし！」82歳・三門忠司が新曲『路地裏流し』に込めた思い(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 12:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/97112b04f75351f75cd59e39280a6a9e121994d4?source=rss" target="_blank" rel="noopener">平日も稼働率9割　なぜ人気の高級旅館は時代に逆行するのか？　三重・志摩「ばさら邸」の哲学(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 19:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/223b6a8ac307e3720a2c809e29017ad90fd25156?source=rss" target="_blank" rel="noopener">高校生が小学校の〝先生〟に　桜和高3年が堀川小で英語授業　教える立場で得た新たな視点(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 12:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0e7f18e98011839c36febdfcd34b23cf04345a0c?source=rss" target="_blank" rel="noopener">「大阪都構想」あなたは賛成？　それとも反対？　読者に聞きました　協定書案が正式決定【追記】(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 12:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c74e7704c2b0104adb5cf86809c1c256db4c918f?source=rss" target="_blank" rel="noopener">守口・門真、合併協議へ一歩　商工会議所が要望書を提出(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 12:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/77e07de2725ccddd8ee17bd38aad5d4464d37570?source=rss" target="_blank" rel="noopener">「ヒガシ」を新たな都市拠点に　吉村知事、本紙単独インタビュー(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 18:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/285859f95b210947f87f795e256f5f1d4ae6627a?source=rss" target="_blank" rel="noopener">寛平GM会見で話題続々！若手「秘蔵っ子」から60歳以上限定ライブ、東京特別公演まで(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 12:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5786e1d27299e07c32a631e471d34b082578a82d?source=rss" target="_blank" rel="noopener">施設探しまで「手が回らない」　相談員にしわ寄せも　障がい者グループホームの有料紹介にメス(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 12:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cb80a746b7357c73384b5fd5f3c7782394f258d8?source=rss" target="_blank" rel="noopener">「箕面の秋を〝ユズ色〟に」　みのおキューズモールに地域の新たな風物詩　市特産の「実生ユズ」に着目　商議所や地元店とも連携(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 12:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/480c5f30d47809e57cf9cc08a17a841a6e5d56b4?source=rss" target="_blank" rel="noopener">阪急大阪梅田駅周辺を再開発　2棟建て替え、地下から屋上まで回遊空間(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 12:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f3eeaeb587dd15e9a3bb70e4b666f99442bd2c50?source=rss" target="_blank" rel="noopener">大阪駅前に「うめきたの森」　20日開園　南北結ぶ歩行者デッキも全面開通(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 18:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/daf86f4f0f3bcff03c946d5eda51dfc4aa4e9b61?source=rss" target="_blank" rel="noopener">二見颯一、フォーク調に新境地！水森英夫が引き出した新たな魅力「お茶ノ水ぐらふぃてぃー」(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 15:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/429794cd8316f440885510cf7ad931699e3aac59?source=rss" target="_blank" rel="noopener">姫路ふるさと大使・城山みつき、大阪発流行歌ライブ初出演！新曲「ひざまくら」など5曲を熱唱(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 15:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/676a603e722a4f2e7c416c6b97bca29f99a5627a?source=rss" target="_blank" rel="noopener">なんばグランド花月が早くもクリスマス仕様に！すっちー、末成映薫ら豪華メンバーが登場(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 15:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/40284569420f7744ffa00a5ccade5c7a27372b6c?source=rss" target="_blank" rel="noopener">真木ことみ、新曲「悲恋傷」で魅せる！神が与えた低音の魅力と高塚イズムの演出力(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 15:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/438b16c65cb6b3547ca6636d512d06606aaff44c?source=rss" target="_blank" rel="noopener">辰巳ゆうと、異例の追加公演で大阪沸かす！新曲初披露＆紅白初出場へ意欲(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 14:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/808d09f0f5645988662e3619e5f09b2a99d74e90?source=rss" target="_blank" rel="noopener">「ファンと一緒にミラクルを！」　大阪発アイドル「∀-Chu☆（オルチュ）」が新曲初披露へ　11月28日、大阪・上本町で無料ライブ(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-23 17:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/67b96593329a5af113d5be3dfa186b9ff3deae46?source=rss" target="_blank" rel="noopener">心斎橋「クオーツ心斎橋」にフェンディ　11月下旬開業(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-22 08:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/33c5cf3f7de0691b8a00e6acece2471dc86e0ea7?source=rss" target="_blank" rel="noopener">「感謝を未来につなぐ日」　守口で「いい夫婦フェスタ2026」、11月22日開催(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 12:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0bdce81e55f90c87878db47dea1d77ad4e8c19ac?source=rss" target="_blank" rel="noopener">ハリー・ポッター公式店、関西初の常設店　ルクア サウスに24日オープン(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 08:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dc5d4cf066e8a4a82534fe2e8c0d328f1edd1a6f?source=rss" target="_blank" rel="noopener">【世界の旅ネタ】オーストリア、アルプスの古城で出会う歴史　秀吉の甲冑、欧風のコナモン(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-19 12:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6183c67ca4d54644be211e7c6429713bb1731200?source=rss" target="_blank" rel="noopener">水都・大阪を盛り上げる「船上ミスコンテスト」(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-19 08:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5a0ef23cc6576b0e7328f4b263afe5f3522bfd52?source=rss" target="_blank" rel="noopener">6万6666球が織りなす光の庭園　足湯やこたつ鍋も(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-18 12:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b8c1bdb5b398e72eb6b3641f9e187eb9e5bc04af?source=rss" target="_blank" rel="noopener">万博ガンダムの頭部、梅田で再展示　ルクア サウスに12月4日から　27年2月には西日本最大級の公式店(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-17 12:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fc9dc0d758b25a7dcc7cb39ceb5b3247d136b6bb?source=rss" target="_blank" rel="noopener">不登校の経験糧に　自分らしい学びの場を　大阪・西区にオルタナティブスクール(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-17 08:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/eb68e1c97d80cba25f2975556850ecb05117265b?source=rss" target="_blank" rel="noopener">【東大阪】荒本に商業・住宅・病院の複合施設　日商エステム・徳洲会が開発へ(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-16 18:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4c4e1fd69fe2eb2443a6eddefe74b324759bf40a?source=rss" target="_blank" rel="noopener">京山幸太がドラァグクイーン浪曲に挑戦！　サマンサ・アナンサ、イルローザと異色共演「越境」開催(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-16 14:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c2bc524c377417b54848061c5032237d885c05c3?source=rss" target="_blank" rel="noopener">成世昌平、歌手生活40周年の節目に新曲「母ちゃんの海」発売！「はぐれコキリコ」への感謝と新たな挑戦を語る(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-16 14:47</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dea274ea6e1a85b7a7f9b549148aef74f8cc55d3?source=rss" target="_blank" rel="noopener">神戸出身の演歌歌手・瀬口侑希、新曲「かもめの舟屋」で新境地！水森英夫の指導で低音歌唱に挑戦(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-16 14:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5d10850d643d75804bb26c758157f175adb24a9e?source=rss" target="_blank" rel="noopener">くら寿司×よしもと漫才劇場がコラボ！若手芸人4組が参加、限定メニューや豪華キャンペーンを展開(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-16 14:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/53dfa6bb7d8fa25dd68495e95f0948819b9c147b?source=rss" target="_blank" rel="noopener">第18回関西韓日経済フォーラム開催　万博後の日韓協力、エネルギー安全保障やLNG調達を議論(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-16 14:34</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6ec0e7a141a3ce1ad19d3a7447513adb39fa9190?source=rss" target="_blank" rel="noopener">NGK開館39周年記念会見にザ・ぼんち、タカアンドトシ、アキ、島田珠代が登場！舞台の思い出語る(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-16 14:28</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c017db7cd8e54ff50c0cfe40d925eda7ac6e74e3?source=rss" target="_blank" rel="noopener">「第一副首都」へ　揺るがぬ特別区路線　区名踏襲に透ける「実務重視」の思惑(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-15 08:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/76f9f270b79970843037f337a34e3cfac1067424?source=rss" target="_blank" rel="noopener">茶屋町の商業地図に変化の兆し　ニトリ、アルペンが相次ぎ進出　幅広い来街者と立地の強みを評価(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-14 08:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/574dd2e648e64dfd6c45c741942f2234afe0ac0b?source=rss" target="_blank" rel="noopener">元ボクサーが推奨する　「整える」トレーニングで〝諦めない〟からだ作り(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-13 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7dcf1b7eec3c5a12dc17f44046e91b54ea41d9b1?source=rss" target="_blank" rel="noopener">「スター・ウォーズ」公式店、西日本初出店　ルクア サウスに24日オープン(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-12 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3d1da0eacf1b0768376b1525d27304ba5cd4a682?source=rss" target="_blank" rel="noopener">関空の訪日外国人旅客、累計2億人突破　開港から32年、記念セレモニー(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-11 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9e25ed479a981a4a3983e299251a86e30d8e9dc5?source=rss" target="_blank" rel="noopener">加藤登紀子、83歳の誕生日に大阪で「ほろ酔いコンサート2026」開催！49回目の名物公演へ(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-10 13:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d69db4003df9eb9433ae11c212d21cb6b77582f2?source=rss" target="_blank" rel="noopener">熊本の被災地へ、届け支援の輪　大阪・万博公園駅で11月22日に「コエトドフェスタ」　アイドルや人気ライバー60組が賛同(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-10 10:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/de9a31999cf3a1051a6cdf9162652f868ac80e85?source=rss" target="_blank" rel="noopener">地元の縁がつなぐ笑いと友情　増田さん、森脇さんがイオンモール大日20周年でトークショー(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-10 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ffa7f26da6a801cc9fe4f52262905dfd228de845?source=rss" target="_blank" rel="noopener">47都道府県とミャクミャクがコラボ　ご当地デザイン47種類誕生(週刊大阪日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-09 18:00</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

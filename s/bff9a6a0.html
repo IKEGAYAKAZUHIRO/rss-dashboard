@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-05 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">日刊産業新聞</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/sangyo/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b613cb2ab030b7993f2d6622ee7a13897b4a3cfc?source=rss" target="_blank" rel="noopener">アルミ新地金対日割増金　1―3月、生産者195ドル提示(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 16:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/36988db6d69cced1a95be6af85da6469d3a4300e?source=rss" target="_blank" rel="noopener">冨士ダイス　超硬リサイクル事業進展　代替材開発も推進(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 16:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5ee86d76290fe0dd5ce894c7bc212fd5c5cf89b8?source=rss" target="_blank" rel="noopener">韓・現代製鉄　国営発電会社とＣＣＵＳで提携(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 16:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/88703c8c7c2510901f6ce24c9f811f6e2f6c763a?source=rss" target="_blank" rel="noopener">コベルコ建機　クレーン施工計画策定支援　現場向けソフト発売へ　来春予定(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 16:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9d2161f245b9256762a19281c8474890ddd8bd00?source=rss" target="_blank" rel="noopener">プロテリアル　航空機材料に250億円投資　安来・桶川で　28年度までに全設備稼働(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 16:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dba2e3207cd138d614bfa28fb12dcc14892c2943?source=rss" target="_blank" rel="noopener">ＪＭＵの廣瀬社長　日本成長戦略会議で造船業再生へ要望　　建造能力強化(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 16:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/914adf5541d611c4008f2db668a8e2c7f0fde7e3?source=rss" target="_blank" rel="noopener">ハウゼコ　通気立平屋根を全国販売、代理店15カ所で(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 16:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2865f0abb893a8eb44cb9dd6f6470fdc83b08e55?source=rss" target="_blank" rel="noopener">ＪＦＥＨＤの北野社長がエコプロ展を視察(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 16:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/050a288f6ca13b73d2ff92a93b51825d8a0c03ad?source=rss" target="_blank" rel="noopener">地球・社会・人の課題解決　東京で「エコプロ」開幕　高炉など鉄鋼企業出展(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 15:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f54cb548562e8dad7e7885f55e33e8b6175e0dac?source=rss" target="_blank" rel="noopener">アルミネ、今期設投10億円　圧延機・溶解炉の修理・更新(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 17:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bc678fe37be63ed5cfb560a4882d4badd29efec1?source=rss" target="_blank" rel="noopener">12月積み建値　銅203万円 鉛36万円 亜鉛66万4000円(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 17:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/54b2f0077d5fb8c91e8157c385c79ef4547d926f?source=rss" target="_blank" rel="noopener">八木鋼材の津島新倉庫　保管スペース拡充(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 17:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/99daf56eb313b7de77b49dcea59786c7727e8a4e?source=rss" target="_blank" rel="noopener">製造業社会インフラＡＩ協会　AI活用へ協会設立　神戸製鋼など51者参画(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 17:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/15076ad257fed16935d0fa63c25cf767d1c9b597?source=rss" target="_blank" rel="noopener">日鉄エンジＧ　3Ｒ活動優良企業を受賞(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 17:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0d81a0b2108c316bf48e8b2d569a963e289d3e4a?source=rss" target="_blank" rel="noopener">ヤマシタ　筑西を銑ダライ粉の圧縮成形工場へ　製鋼原料として販売(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 17:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3f96c7c07093ceb9e3cd74b10bc26a7dab329422?source=rss" target="_blank" rel="noopener">日本製鉄　金属の微生物腐食を診断　日鉄テクノロジーが提供(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 17:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8bd5ffd0cd5bce7997ec4ed1fabf8efb750e25f1?source=rss" target="_blank" rel="noopener">ヤマシタ　「売上高100億円」1年で達成　スクラップ相場上昇で(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 17:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bcfc72ed81e3c036d06e5907aef2885baabcda97?source=rss" target="_blank" rel="noopener">日本冶金工業　水素実験棟を公開　一部設備で試運転開始(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 17:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3ce22238cdacf3711b760d3f8f6fdfbf95a3e185?source=rss" target="_blank" rel="noopener">タンタル相場に警戒感　ＡＩ投資に減速懸念(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 13:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d414eb2d31e23d63c65201707c553dad7d417eef?source=rss" target="_blank" rel="noopener">1―3月アルミ新地金価格630円　40円値下がり(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 13:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cedb33fea3c33bdcb440e2e41ded98151097daa0?source=rss" target="_blank" rel="noopener">エンジ業界の特許資産ランク　日鉄エンジ　3年連続首位　パテント・リザルト調査(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 13:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/217a56fd06e3f2dc2ec9d05e1b410f42fafe62a2?source=rss" target="_blank" rel="noopener">くい丸、低炭素鋼管杭発売　東鉄製「ほぼゼロ」採用　性能落とさず環境配慮(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 13:29</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0e0e17e12d6bd78efaa255ef49e6f2837ea94519?source=rss" target="_blank" rel="noopener">10月普通鋼鋼材輸出19％減　142万トン、本年度最低(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 13:28</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/25ee24d56655776cceab2c5dc5315b6550226c69?source=rss" target="_blank" rel="noopener">10月末普通鋼鋼材在庫504万トン　3カ月ぶり減　国内向け(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 13:27</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ab8a54ce6a5d9eb8f1176b405a7fd325176016ed?source=rss" target="_blank" rel="noopener">日鉄鋼板　金属外壁材に新商品　優れた防火・耐食性　幅広いデザインに対応(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 13:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ac2580829e3b64a1453065efbd1998ce07bedc88?source=rss" target="_blank" rel="noopener">日鉄物産、三水鉄工の株追加取得　出資比率15％に(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 13:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ac3aa7bff231e2c307c1e72a627e38cced4edd9e?source=rss" target="_blank" rel="noopener">高炉大手の主原料調達価格　1―3月鉄鉱石9％安　10―12月原料炭14％上昇(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 13:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8a985bfcc26782b68de068bae8e2cf38e1f1b418?source=rss" target="_blank" rel="noopener">伸銅品生産量10月2.4％増　6万1330トン、自動車向け堅調(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 16:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6aa8e896a3e94c2a64d034cfa639ffb74f311ed5?source=rss" target="_blank" rel="noopener">再生材供給網構築支援　環境省、実証7件を選定(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 16:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/22a7248f03fc43de8e6e54053a9f20f0e79beb5e?source=rss" target="_blank" rel="noopener">オカグレートの新グレーチング、Ｇデザイン賞ベスト100に　排水機能と意匠性追求(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 16:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a06069a6905b74b6c58256bc8f52997edf1cd4d4?source=rss" target="_blank" rel="noopener">中部の異形棒市況ジリ高　メーカーネット11万円が定着　流通上値探る(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 16:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d7e57843f468e3da451857883f5421cfcaf7ff2a?source=rss" target="_blank" rel="noopener">世界ステンレス4.2％増　1―9月生産　米、関税影響で伸び(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 16:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d4d511c8b7232beb8cf5b8380e46d9d4acb3f462?source=rss" target="_blank" rel="noopener">鋼材輸送ドライバー、高齢化深刻　平均年齢52.4歳　若手確保と技能継承課題(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 16:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bbaa85056ee37fbc0c675b5e215bfbde75dc284c?source=rss" target="_blank" rel="noopener">新日本電工の長期ビジョン、焼却灰資源化事業伸ばす　30年ＲＯＥ10％以上へ(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 16:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c1d4ce501fb8af2b5dc542eff1fb0507ec0d7c01?source=rss" target="_blank" rel="noopener">三協則武鋼業、加工賃上げ　ベースと一部エキストラ(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 16:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fa3b81095a1961016791f33a55d8b703027959c2?source=rss" target="_blank" rel="noopener">ＵＥＸ、レーザー溶接ステンレス管　九州も在庫開始　日鉄ステンレス鋼管製(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 16:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a8ebdfa1eecaf45784e25282f7b03e1ed421425d?source=rss" target="_blank" rel="noopener">タングステン相場様子見　中国の輸出動向を注視(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 15:44</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/efcea2667575cb153f53aa7fec077d5842f39ffc?source=rss" target="_blank" rel="noopener">阪和興業　非鉄リサイクルに注力　重要鉱物加工も(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 15:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e9c53fb711914118b218ff0b5c49b8b90c8c3812?source=rss" target="_blank" rel="noopener">ネツレン中計目標　今期利益積み上げ拡販(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 15:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3151444465998dd9da455712a60851862255cb6c?source=rss" target="_blank" rel="noopener">五十鈴　台木用くぎ打ちロボ開発　作業負荷を軽減(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 15:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/56ce27b2c8ffb2a1da6ea6d60db6a4694c9b15cb?source=rss" target="_blank" rel="noopener">米熱延コイル大幅続伸　4年半ぶり1500ドル乗せ(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 15:38</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9a946ee558038399831ff6a2ac2311676ec05023?source=rss" target="_blank" rel="noopener">阪和興業　「第三の阪和」欧米で構築　鉄構企業買収、成長の軸に(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 15:38</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6aadb23ed9cc01ff716ad0985dda19af063be39d?source=rss" target="_blank" rel="noopener">神戸製鋼のＧＸスチール　加古川製鉄所　原料荷揚げ設備に採用(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 15:37</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/690300c27f57b5e47b86951ff62f32ddef47b7d2?source=rss" target="_blank" rel="noopener">ヨドコウ、新建材ブランド　母材に電炉材、「ｅ―ＳＴＥＥＬ」(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 15:37</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5e3ac24147d5be7bafdb5f22676d7477cfc29aa6?source=rss" target="_blank" rel="noopener">ＪＦＥ鋼板 追加値上げ　鋼板・建材製品、5―10％　来年1月から(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 15:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7465d14f76e910db49186699e181bc2b0a172b32?source=rss" target="_blank" rel="noopener">銅建値200万円割れ　鉛35万1000円 亜鉛62万5000円(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 14:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/10db6f901dbff507243d873c758d6a47db996ab4?source=rss" target="_blank" rel="noopener">住友電工　ＨＴＳ線材設備を導入　量産技術開発へ(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 14:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/42d19f89dacb0f09ea4ea862b9fde7c3edcc6169?source=rss" target="_blank" rel="noopener">世界粗鋼生産1.1％減少　10月、欧州の低調続く(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 14:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0b184b40a706622c2bb8bc739a5c70af66d8a5db?source=rss" target="_blank" rel="noopener">竹田商会　北九州支店を移転拡張　スクラップ海上輸送強化　大型岸壁至近に(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 14:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b6b2ef68d2101c292da3d3035acfb246f70465ad?source=rss" target="_blank" rel="noopener">日鉄君津の厚板工場　大分地区で代替生産　27年3月完全復旧目指す(日刊産業新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 14:06</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

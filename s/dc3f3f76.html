@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-05 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">NHK 主要</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://www.nhk.or.jp/rss/news/cat0.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261205de86658" target="_blank" rel="noopener">核兵器禁止条約再検討会議 「実効性を強化」の政治宣言で閉幕</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 05:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261205de86667" target="_blank" rel="noopener">アメリカ 特殊詐欺の年間被害額3兆円に 日本などと連携強化を</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 05:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261205de86672" target="_blank" rel="noopener">トランプ大統領 “G20にプーチン大統領は出席しないだろう”</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 05:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261204de86639" target="_blank" rel="noopener">福岡県議会 海外活動経費の水増し 少なくとも4年前から</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 05:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261204de86032" target="_blank" rel="noopener">消費税 定数削減 野党は並行審議認めず 会期延長の見方も</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 05:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261204de86031" target="_blank" rel="noopener">エヌビディアCEO 半導体のう回輸出の可能性を認める</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 04:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261203de86007" target="_blank" rel="noopener">安保3文書有識者報告書 非核三原則の理念維持を 見直し意見も</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 04:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261203de85995" target="_blank" rel="noopener">片山財務相がベッセント長官と会談 為替など高い警戒感で一致</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 04:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261203de85959" target="_blank" rel="noopener">外国人在留資格「高度専門職」見直し調整　年収基準引き上げ案</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 20:29</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261203de85386" target="_blank" rel="noopener">ウクライナ首都へのロシア軍攻撃相次ぐ 国立歌劇場の周辺にも</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 06:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261203de85384" target="_blank" rel="noopener">生後6か月の娘 床にたたきつけ死亡させた疑い 父親を逮捕 山梨</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 06:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261203de85399" target="_blank" rel="noopener">北～西日本 落雷や急な強い雨に注意 北海道では積雪増のおそれ</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 05:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261203de85389" target="_blank" rel="noopener">北海道新聞の記者拘束“取材以外の活動が理由”とロシア外務省</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 05:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261203de85369" target="_blank" rel="noopener">国会会期末へ 与党“2法案会期内成立を”野党“延長か判断を”</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 05:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261202de85335" target="_blank" rel="noopener">ガソリン価格への補助 きょうから段階的に縮小 12月中に5円分</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 04:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261202de85333" target="_blank" rel="noopener">内視鏡検査後に患者死亡 2審は遺族の逆転敗訴 東京高裁</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 22:47</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261202de84761" target="_blank" rel="noopener">ウクライナ首都にロシアが攻撃 5人死亡 中部では橋も被害</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 05:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261202de84752" target="_blank" rel="noopener">核兵器禁止条約会議で被団協「原爆は悪魔の兵器」廃絶を訴え</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 05:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261202de84746" target="_blank" rel="noopener">エヌビディア フアンCEO 議会下院の非公開聴取に疑惑否定</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 05:47</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261202de84738" target="_blank" rel="noopener">防衛費 関連経費あわせて2031年度GDP比3％程度に 調整続く</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 05:23</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261201de84730" target="_blank" rel="noopener">馬喰町駅 突き落とし ホームドア未設置の別の駅も立ち寄ったか</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 05:14</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261202de84745" target="_blank" rel="noopener">北朝鮮キム総書記 習主席と関係発展を確認 対米も議論か</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 04:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261202de84743" target="_blank" rel="noopener">定数削減 消費税減税 与党“並行審議を”野党“関大臣を追及”</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 04:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261130de83997" target="_blank" rel="noopener">北朝鮮 労働新聞「キム総書記が中国に向け出発」</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 06:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261201de84039" target="_blank" rel="noopener">宮城 2人の遺体 女子高校生の死亡経緯捜査 もう1人の関連も</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 05:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261201de84024" target="_blank" rel="noopener">JR馬喰町駅 女性死亡「騒ぎ起こせば母親に会える」趣旨の供述</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 05:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261130de83995" target="_blank" rel="noopener">浜岡原発不正は最も深刻なレベルの規定違反 規制庁が評価方針</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 05:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261201de84017" target="_blank" rel="noopener">愛子さま 25歳の誕生日</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 03:48</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261130de83397" target="_blank" rel="noopener">イスラエル 次期政権樹立へ与野党会談 “決裂した模様”</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 05:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261130de83400" target="_blank" rel="noopener">マレーシアの国際空港で22歳の日本人女性が転落死</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 04:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261130de83395" target="_blank" rel="noopener">今永昇太がレンジャーズと3年契約で合意 複数のメディアが報道</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 01:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261129de83132" target="_blank" rel="noopener">北～西日本の日本海側 大気非常に不安定 交通への影響など注意</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 06:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261128de83071" target="_blank" rel="noopener">スペイン総選挙 きょう投開票 住宅価格高騰への対応など争点</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 04:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261128de83087" target="_blank" rel="noopener">宮城 山中に2人の遺体 女子高校生と容疑者 SNSで知り合ったか</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 04:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261128de83070" target="_blank" rel="noopener">タイ邦人殺害事件から19年 来年の時効迫るなか遺族が訴え</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 04:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261129de83116" target="_blank" rel="noopener">千葉 自動車専用道路で複数台絡む事故 女性2人死亡</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 04:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261128de83073" target="_blank" rel="noopener">台湾統一地方選挙 与党がポスト倍増も野党は激戦の台北で勝利</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 03:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261128de82900" target="_blank" rel="noopener">フィギュアNHK杯 男子シングル マリニンが優勝【全種目 結果】</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 23:37</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261128de82831" target="_blank" rel="noopener">広範囲で大気不安定 北日本や東日本の山沿い中心に今夜から雪</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 06:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261127de82160" target="_blank" rel="noopener">フィンランド 「核のごみ」最終処分場 操業許可後初の報道公開</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 05:34</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261127de82139" target="_blank" rel="noopener">学校のいじめ79万件超で過去最多 「性的いじめ」初調査 文科省</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 05:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261127de82163" target="_blank" rel="noopener">北海道新聞記者の妻の手記をロシアメディアも報じる</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 05:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261127de82176" target="_blank" rel="noopener">沖縄県本島北部に線状降水帯発生</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 05:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261127de82183" target="_blank" rel="noopener">福岡 刺殺事件 男がカーディガン購入 逃走のため服装変えたか</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 04:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261127de82148" target="_blank" rel="noopener">関文科相問責決議案 きょう採決 可否はギリギリの情勢か</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 04:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261127de82178" target="_blank" rel="noopener">沖縄 東村全域に避難指示</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 04:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261126de81572" target="_blank" rel="noopener">鹿児島 姶良で住宅火災 住んでいるとみられる3人と連絡取れず</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 06:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261126de81560" target="_blank" rel="noopener">米 過剰生産で日本など追加関税 既存税率含め日本は最大15％に</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 06:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261126de81570" target="_blank" rel="noopener">FRB“幅広い業種でコスト上昇”来月の追加利上げ判断注目</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 06:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.web.nhk/newsweb/na/nd-20261125de81511" target="_blank" rel="noopener">福岡 駅員殴った疑いで49歳逮捕 男性刺殺事件と関連調べ</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 06:20</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

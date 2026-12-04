@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-05 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">SUUMOジャーナル</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/suumoj/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f336c37dd180ca27d9b2f6aea4e8ac8394c07d2d?source=rss" target="_blank" rel="noopener">別府駅高架下の名物商店街「べっぷ駅市場」が60年目の大リニューアル！ キッチンカーで毎日お店が入れ替わる楽しみも。若者ファンも増加中｜大分県(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 08:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cc7072f3f72069b172248033fc26fafcd71a64bd?source=rss" target="_blank" rel="noopener">ワケあり空き家が若者のチャレンジの舞台に！トリミングサロン・クラフトビール醸造所など続々。2年で取り壊し予定などマイナス条件を逆手ににぎわい創出｜埼玉県草加市・わがままハウスプロジェクト(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b290b524adb818f502100f3ad258f9825f7ff541?source=rss" target="_blank" rel="noopener">調査結果から見える、子どもがリビングから子ども部屋に移るのは中学生が転換期？(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/322d98901fd4976da4a2996162bb8bcc9faa479b?source=rss" target="_blank" rel="noopener">閉校した母校の体育館が、写真立てや内装材に?! 解体で「ゴミ」になるはずだった床板約12トンを生まれ変わらせるリビセンの試み 「ReBuilding Center JAPAN（リビルディングセンタージャパン）」長野・諏訪市(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c6abbf1f8ce3a02caece07c429a153a74999f36f?source=rss" target="_blank" rel="noopener">【渋谷駅30分以内】中古マンション価格相場が安い駅ランキング2026年。一人暮らし向け、二人暮らし・ファミリー向け、それぞれ1位は？(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 08:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/88e6b3cec43c38a02ebacc7eb14068cb7dce19c0?source=rss" target="_blank" rel="noopener">【渋谷駅30分以内】家賃相場が安い駅ランキング2026年。家賃6万円台も！TOP5を席巻独占した川崎エリアの魅力とは？(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a2dbee68eb0d983853733d791ce6b23ced08b61c?source=rss" target="_blank" rel="noopener">築約50年団地で70年代暮らしを貫く昭和文化愛好家の部屋。ピンク・レディーのポスター、花柄ホーロー鍋、モンチッチ、黒電話などが彩る日常｜インスタグラマー亀工房さん(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 08:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8843dffed0d16d5f61f1ffe944ae1605d982159e?source=rss" target="_blank" rel="noopener">検索やAIで拾えない「地元民だけが知る長崎」こそ面白い。NYタイムズも熱視線の街にハマった移住者・Uターン者の本音(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/919cbf944fd34d513c12bd52b787ab6800374346?source=rss" target="_blank" rel="noopener">NYタイムズ「行くべき場所」選出の長崎市、駅前再開発やスタジアム開業の熱狂にとどまらない魅力とは？ “坂の暮らし”と“平和への思い”、街のリアルな変化を探る(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 08:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5f0a0e834fa80277b8c1755bf0202392408d8ee4?source=rss" target="_blank" rel="noopener">住宅ローン、金利上昇で選び方は変わった？ 利用者調査で「変化あり」は53.9％、変動型は減少傾向に(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 08:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9a6ee38125be22197c3cb4b21b322233c76425b2?source=rss" target="_blank" rel="noopener">団地住民から「2億円」を預かることに?! 築42年・120戸の元理事長が、2年がかりで迎えた大規模修繕の結末【ポンコツ理事長奮闘記 番外編】(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2754752f8e0c8d81b3db1fdcc567ccaf7f44719b?source=rss" target="_blank" rel="noopener">「何者かになりたい人」を拒まない港町・門司にゲストハウスきっかけで個性豊かな移住者が100人超！門司港レトロの奥にある、やさしくて自由な「B面の暮らし」　門司港ゲストハウスPORTO(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-23 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a58f0209322518982e0f2ea7a24860cb2262698d?source=rss" target="_blank" rel="noopener">「10年借りたらタダでもらえる賃貸」、全国へ！ 被災地・石巻で11社が参入＆即日満室。長崎発・放置空き家を格安家賃で移住者＆若者の家に変える仕組み｜「贈与型賃貸住宅」に新展開(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-19 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f623e3778139373ae5c681112eac82c69eecf89e?source=rss" target="_blank" rel="noopener">「賃貸で10年住めばタダであげます」。空き家先進地・長崎発で話題！ 借り手つかない”坂の上”物件、格安家賃で子育て世代の生活支援や創業の拠点に｜「贈与型賃貸住宅」のリアル(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-19 08:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/77724f8031538563959c9e70dd1f076501d794b5?source=rss" target="_blank" rel="noopener">夫婦の家事分担は女性に偏りが顕著。不満解消できる合理的な家事分担のルールの決め方とは?!(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-18 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1b07567bb5c1f2c3cf9d86cea381b78a52ba12ee?source=rss" target="_blank" rel="noopener">【湯沢のリゾマンすごい】温泉・プール付きで300万円台も！雪国なのに雪かきほぼ不要…かつての「負動産」に移住者が集まり“富動産”に化けた理由｜新潟県湯沢町(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-15 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cacdc0d03968a00db820326e962202194b29ef11?source=rss" target="_blank" rel="noopener">【好きすぎて移住】フォロワー13万人が注目するメディア「おにわさん」編集者、日本庭園を2500カ所以上めぐり東京→京都移住したイトウマサトシさん(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-13 08:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/92845693b7f9cd95162e5efdd0fd7273169a0b62?source=rss" target="_blank" rel="noopener">【料理家のキッチン】上田淳子さん、料理をしなかった60代の夫が変わったキッチンリノベと収納術とは？ 築25年・中古リノベ一戸建てにお邪魔します！ 栄養満点「ブロッコリーのクリームパスタ」レシピも公開(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-12 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e173966f6e984651add63083edb99a2a0e830c38?source=rss" target="_blank" rel="noopener">北九州で初の「建築祭」11月14・15日開催！ 約40の名建築を公開、ほぼ予約なし・無料。JR門司港駅、磯崎新の美術館や図書館も。実行委員長・古森弘一さんに見どころを聞いた｜福岡県(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-12 08:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/02fe00c156e6df509f99b92fa2d313005bbf3559?source=rss" target="_blank" rel="noopener">【制度の壁を越えて生まれた“地域の縁側”】介護・保育・就労支援を一体に。 高齢者・子ども・障害のある人がゆるやかにつながる「アンダンチ」9年目の現在地｜宮城県仙台市(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-11 08:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c9c0fe46cc80e0d3c1846d05d4e33038f15a804e?source=rss" target="_blank" rel="noopener">注文住宅は建築費上昇で面積が縮小！でも、省エネ性能は格段に向上？(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-11 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/16aedceb590ebf65f986b01d8b779ba9d9bc2805?source=rss" target="_blank" rel="noopener">【パリの最新インテリア】雲みたいな照明、刺繍クッション…「無難な部屋」の真逆！ “ひとつ足すだけ”で自分らしくなるヒント　パリ在住デザイナーが現地レポート(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-09 08:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d0163f33ed087f1357bad7dcf3ef4ef554e755ee?source=rss" target="_blank" rel="noopener">【島民は2人だけ】無人島にシニア夫婦がUターン。定期船なし、買い物・ゴミ出しは自家用船で、電気・水はどうしてる？故郷を守り続ける原動力とは｜鹿児島県・新島(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-06 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0420e1fc7e25eb995e3facf177ea4969d604091e?source=rss" target="_blank" rel="noopener">賃貸契約者の家賃は2005年度以降の最高額、居住中に家賃の値上げを要請された割合は2割弱(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-05 08:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/253da1f57d6f2e3315d5f3961b24891d3d57fd19?source=rss" target="_blank" rel="noopener">【インスタで話題】築50年超マンションの「ビジュ強すぎリノベ」が凄い！宅建士×インテリアコーディネーターえむさんの「楽園×魔界」のビターカラフルな部屋(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-02 08:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8fb761bad5e43b5ae12af84c91829303f0b81a69?source=rss" target="_blank" rel="noopener">【漫画家Mさんの中古マンションリノベ】四角くない間取り＆“うにょうにょ×カラフル”な家具！ 斜めの壁にアーチ…76平米の自由すぎる住まいで2年で5回の模様替えを楽しむ(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-02 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c1ad14bcbb0fd52fb411d44c674c4b29847e5b97?source=rss" target="_blank" rel="noopener">会計検査院も指摘！住宅ローン【フラット35】の利用条件とは？(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-28 08:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/788644dbe0e2907d87d44ee4bd08dc514e192f23?source=rss" target="_blank" rel="noopener">50歳・独身女子、空き家で食堂をはじめる。200円握りしめた子ども達もおやつ買いに通う“地域の居場所”、東京からUターン11年目の現在地　「アトリエキッチンりんりん」岐阜県山県市(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-23 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/27e2ad7ecff8c33362514b4f998e03923d2d0fb1?source=rss" target="_blank" rel="noopener">【好きすぎて移住】タカラジェンヌ水美舞斗に魅せられ、推し活ライフが開幕。北海道から宝塚へ移住、窓から宝塚大劇場が見える「ヅカファンのための宿」を開いた夫婦(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-22 08:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a79080c2a2a4bafa03161858e170548180a9c326?source=rss" target="_blank" rel="noopener">地震から家族を守る！耐震リフォームに使える減税と補助金ガイド(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-22 08:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/060bd8a8d0eabb9eba20fb73e846096459e7b286?source=rss" target="_blank" rel="noopener">知らないと損する！？省エネリフォーム・三世代同居対応リフォームに使える減税と補助金ガイド(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-20 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/09ae315bfa975844ae8ee55696d0dedd5d60e9e4?source=rss" target="_blank" rel="noopener">【50代の実家問題】都心から埼玉県飯能市の郊外暮らしへ。築37年・135平米の実家を快適リノベ。「ずっと都心に住むと思っていた」東京好きの妻、Uターンを決意した理由(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-20 08:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e8290a7db297a9156822113efe643c9f1c19a192?source=rss" target="_blank" rel="noopener">子育て世帯が使えるリフォーム減税制度＋補助金を徹底解説！(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-19 08:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c6748ca92d04b0489197741376cdd662221e4ecb?source=rss" target="_blank" rel="noopener">子どもからお年寄りが共に暮らし、最期まで自分らしくいられる「ライフの学校」。高齢者施設・保育所・交流施設を一体化した地域に開かれた居場所｜仙台市若林区(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-19 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/274f0fa93b28d9063cc7e160dc19a23cc1d87f69?source=rss" target="_blank" rel="noopener">【猫2匹＆100種の植物と暮らす”密林賃貸”】築34年賃貸で元園芸店プロが実践する「壁に穴を開けないDIY」術と猫飼いも育てられる植物の選び方　このやさん(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-16 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a0fb0fba1348d36e6c1c65aaaa1ac75373aecbde?source=rss" target="_blank" rel="noopener">【全国2番目に小さな過疎の町に人が増加中?!】用事がなくても居ていい“まちの縁側”「MiiMo」。住民が自分たちでお店やイベントを始める拠点の凄み　奈良・三宅町(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-15 08:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5ffa3d23e27c152f37380e66e29efe4150fb89f1?source=rss" target="_blank" rel="noopener">リフォーム減税と補助金を国交省に徹底取材！「減税額は実費ではなく国の基準額で決まる」など知らないと損する条件とは？(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-15 08:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e65e065ed270dc94e89fca32c5e74432eb872d3f?source=rss" target="_blank" rel="noopener">中古マンションは「リノベ済み」が主流に？ 購入者の53.2％が選択、決め手は「すぐ住める」こと(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-14 08:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/76f230ec0a34f5479f21c5757f11d9fe09fc2bc6?source=rss" target="_blank" rel="noopener">「高齢者×若者の共生賃貸」に入居100人待ち!? 若者は家賃半額・高齢者は不安払拭の「ノビシロハウス」5年のリアル｜神奈川県藤沢市(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-09 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/18d1a19163eaa4762aeb30b04877191ecda08e9e?source=rss" target="_blank" rel="noopener">【違法風俗店街だった横浜・黄金町の現在地】10カ国50組のアーティストが暮らす、子どもが集う街へアートの力で激変。風俗店250軒”浄化”から20年(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-08 08:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6f6058b9d43ae4265f322f421aa7755fb60305d1?source=rss" target="_blank" rel="noopener">大復活、シャッター商店街！ 空き倉庫1つからお店が増えていく、なぜ？ 5年で18店舗、“身の丈リノベ”の舞台裏｜北海道幕別町・本町エリア(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-08 08:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7dcce0b7cd9d4a3eb46c2e7369809c152b1b3f25?source=rss" target="_blank" rel="noopener">20代の過半数以上が住まい探しに生成AIを利用、金利上昇で購入検討はどう変わる？(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-07 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fd84780d834f524dac1d4d2aeb137fa8bf118998?source=rss" target="_blank" rel="noopener">50km圏内の食材で、温泉街の食を支える。熊本・黒川温泉郷「Au Kurokawa」の挑戦(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-05 08:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c92b4f374a32f77d78bcccd12d326145a6c1c127?source=rss" target="_blank" rel="noopener">【ワンルームで二人暮らし＋愛犬】85平米→都心6畳1間の築約50年マンションへ！ YouTuber大木奈ハル子さんの小さくても“好き”を諦めない暮らし方(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-02 08:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3331e69c1717294e3f0d6ae2853aff8d406a0b7a?source=rss" target="_blank" rel="noopener">47歳おひとりさま女性、80平米マンションを手放し1LDK・注文住宅へ。フォロワー30万人が共感した“自分サイズ”の「2軒目の家」 りさねーぜさん・北海道(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-02 07:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0ab36293dba616d7a3519854aac2606781ca2108?source=rss" target="_blank" rel="noopener">宮城県「住み続けたい街ランキング2026年版」自治体1位は仙台市若林区！ 駅1位は勾当台公園、子育て1位は利府町＆北四番丁が選ばれた理由(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-09-30 12:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/927b9e5e4ec52657f2211bda4e04aaf11c82349c?source=rss" target="_blank" rel="noopener">2026年も災害が多発、調査では半数以上が水害リスクを身近に感じると回答。自分ごととしてすべき日頃の備えとは(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-09-30 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/175b606fae6ea7268c8e842297b400d56ed5ccc7?source=rss" target="_blank" rel="noopener">空き店舗50％のシャッター街が1年半で“はしご酒の聖地”へ激変！ 徳山駅前のレトロ商店街で起こした若手店主たちの逆転劇｜山口県周南市(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-09-29 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2d015743563a8edfc02ae01a35c48476e5054e8b?source=rss" target="_blank" rel="noopener">【古民家移住で残業ゼロ】「お金を消費しないと1日が埋まらない東京」を卒業。マンションを売って41歳で地方へ、猫と暮らす51歳の今(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-09-28 08:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/56259410f25ccd2887ca65d70f68253fb48cff6a?source=rss" target="_blank" rel="noopener">R65不動産との連携で挑む高齢者入居支援。見守りと地域連携で壁を崩す沖縄・興産アメニティの取り組み(SUUMOジャーナル)</a>
+        <div class="app-muted text-xs mt-1">2026-09-25 08:05</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

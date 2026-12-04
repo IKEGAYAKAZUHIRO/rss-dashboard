@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-05 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">山陽新聞デジタル</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/sanyo/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c9399db3a3f8b95797ce300bf8b20dadcc684d89?source=rss" target="_blank" rel="noopener">森山未來さん、ダンスで「森の芸術祭」コンセプト表現　岡山県高梁市の美術館でプレイベント(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 22:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/aba099177fc247346f6cea17bd82041574ebefdd?source=rss" target="_blank" rel="noopener">岡山県倉敷市の女児遺棄、母親を殺人罪などで起訴(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 20:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6c5402a8418cc4d45b1ca5a350f42bc764f6d4da?source=rss" target="_blank" rel="noopener">岡山県倉敷市の飲食店で9人食中毒　3日間営業停止処分(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 18:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/737952a4efec82686ab62a429769a59b24fe14ee?source=rss" target="_blank" rel="noopener">中国電力、電気料金の誤請求540件　書類交付ミスや記載事項漏れも(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 18:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b03a9b434ffdd75095930f22342762a7c9f465a2?source=rss" target="_blank" rel="noopener">岡山県内10校園で集団風邪　患者156人(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 18:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2bcc4229f2494c6564836b500a60bb55b6a863c9?source=rss" target="_blank" rel="noopener">少女に裸の動画要求　東京の男を容疑で逮捕　岡山県警美作署(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 14:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6721297560eafdec77d164cc33bc60530323e01c?source=rss" target="_blank" rel="noopener">岡山県の井原線で列車の部品落下　上下4本が運休・部分運休、7月にも別車両で落下(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 20:14</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c89231c16d2b8f9a39f75ad70bf28133f1514371?source=rss" target="_blank" rel="noopener">岡山県備前市のドジャースツアー、市民有志の経費返還請求を棄却　岡山地裁(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 19:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f09ac5bd0bfb7eac971b8636c04e61e204d6665a?source=rss" target="_blank" rel="noopener">送金犯罪容疑で岡山市の女逮捕　県内で改正法初適用(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 19:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c9c791e51a7a23051a715fb8de874b20f507cd3d?source=rss" target="_blank" rel="noopener">岡山県内16校園で集団風邪　患者192人(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 18:47</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d71b3bd7c55f92c28be3821bd2e500e4442365ba?source=rss" target="_blank" rel="noopener">【道路情報】事故で通行止め、中国道新見IC～北房IC(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 14:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d6d5ed32926b9bc72dc7d19e87d68c79ee0aeefd?source=rss" target="_blank" rel="noopener">少女に性的暴行容疑、広島県警福山東署が50歳男を逮捕(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 13:49</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1e9596b365d794fba9b693ca3a626bcffacae5e1?source=rss" target="_blank" rel="noopener">イチョウの黄色、仏塔包む　岡山県笠岡市の公園(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 09:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5f3e3b8aba59853e1e748b3c5f85edddea706a62?source=rss" target="_blank" rel="noopener">不同意性交の疑いで男2人逮捕　広島県警福山北署(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 22:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3330d3108ba7c14144f552708dbbca10db6a0022?source=rss" target="_blank" rel="noopener">軽乗用車が横転、運転の女性死亡　岡山県浅口市、のり面に乗り上げ横転か(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 22:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8236563973ede36d2d37d1b4ba717ea4e8db44ba?source=rss" target="_blank" rel="noopener">スーパー店舗の一部焼く　岡山、けが人なし(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 22:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ce6f6c294632ed0e878a64a268d060ab259534ab?source=rss" target="_blank" rel="noopener">自宅放火疑いで男逮捕、岡山中央署(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 22:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2d91232aea2340a0a0413015819b1513f0afb866?source=rss" target="_blank" rel="noopener">雲海に浮かぶ「天空の山城」　岡山県高梁市・備中松山城、雲間に天守がそびえる幻想的な光景(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 20:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5241080c1e8320aaea699cc09893b461a92dc7c5?source=rss" target="_blank" rel="noopener">岡山県内9校で集団風邪　患者102人(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 20:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/adb1e2eb9364b68caf1783ec1153b6c5e98954e1?source=rss" target="_blank" rel="noopener">女子中学生に性的暴行、元小学校教諭に有罪判決　岡山地裁「厳しい非難が向けられる」(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 19:23</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ba628e7575cc3a2f2b5c45ee6f7f7132f7433523?source=rss" target="_blank" rel="noopener">【列車情報】伯備線で一部運転見合わせ　落石検知装置が作動(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 13:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/31bf5b81c2114394cc34b14a740bdc6f6dc4f46c?source=rss" target="_blank" rel="noopener">13歳未満の少女にわいせつか　容疑で男逮捕、岡山県警倉敷署(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 12:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1ae261fad9419615bc628a3ea198408e30188843?source=rss" target="_blank" rel="noopener">ビル群に霧 岡山市中心部　県南部で濃霧(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 09:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/309331c9235d3eacd24a228331d2423168383eee?source=rss" target="_blank" rel="noopener">岡山県倉敷市の大原美術館、29年から休館　開館100周年へ施設改修(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 22:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/54516adc9427e66bd4e66995473601dfab5fcc94?source=rss" target="_blank" rel="noopener">保険金詐欺の疑い 岡山市の柔道整復師の男逮捕(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 20:37</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a1187ea095e4b55d98e0fa66d77ec337709fab8c?source=rss" target="_blank" rel="noopener">岡山県内17校園で集団風邪　患者は計228人、インフルか(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 19:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ff9511d20dac26778b237330125228b4db147b3c?source=rss" target="_blank" rel="noopener">【続報】岡山駅で快速列車が人と接触　運休、遅れで2300人に影響(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 19:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3b0f8ed7ef9c4acb928164a1f137c786bee92900?source=rss" target="_blank" rel="noopener">窃盗容疑の岡山県・浅口市職員を不起訴　広島県・福山区検「情状全般を考慮」(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 19:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0ae8ee8269149cdba934593c0c3add4cf319be1f?source=rss" target="_blank" rel="noopener">豆腐に消費期限を誤記載　岡山市のメーカー、スーパーで販売(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 16:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6d27c712bf59dd0c69091cf8a8fb4e09579ae972?source=rss" target="_blank" rel="noopener">【列車情報】人と接触し遅れ　岡山駅発着のJR各線(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 15:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/93169b8a8636bc4baca534a28e1a56e9eff79075?source=rss" target="_blank" rel="noopener">師走入り 岡山県内は暖かい朝(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 10:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f17e1e3eb1e69c3bee32a5fe95a04e85562ac831?source=rss" target="_blank" rel="noopener">岡山県内42校園で集団風邪　患者計550人(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 18:47</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7207225dbc8e90c1d380198bf0a4f03001c5ccd6?source=rss" target="_blank" rel="noopener">広島県福山市のJR山陽線で「車が橋に接触」と連絡2件　ダイヤに乱れ　異常は確認されず(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 18:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9194edcb65d70527fe6039b00fc9904496d514d4?source=rss" target="_blank" rel="noopener">岡山のホテルでSNSで知り合った10代少女にわいせつ行為か　 無職男を容疑で逮捕(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 18:14</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/249d08904a66c0871419eeb4a3b31a979325167a?source=rss" target="_blank" rel="noopener">岡山県倉敷市で酒に酔って事故、3人に重傷負わす　危険運転致傷の疑いで男逮捕(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 18:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9e71f05e906a1dcff07b2b9b160c9dff81955256?source=rss" target="_blank" rel="noopener">犯罪収益160万円を受け取った男逮捕　容疑で水島署(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 22:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0965b8832012c4781c682f28214a304e04d909df?source=rss" target="_blank" rel="noopener">倉敷で民家全焼(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 22:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/009e3f06fe4c72de33950d5216347e18f66d33d9?source=rss" target="_blank" rel="noopener">「滑る快感とか、氷の感触といった新鮮な発見を覚えて」　高橋大輔さん、地元倉敷市で児童らにスケート教室(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 20:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/78b716e67265811b72a73edfea297da6fe306c99?source=rss" target="_blank" rel="noopener">憧れのカープ選手に守備、打撃学ぶ　福山市で小学生野球教室(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 18:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2ad25fb429cbd15e6ad83f5c8b56433e30323713?source=rss" target="_blank" rel="noopener">倉敷市で事務所兼住宅の2階焼く　1人の遺体見つかる、住人男性か(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 18:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1506ff0f545ca30a8167c94da06560f5f8c0c75c?source=rss" target="_blank" rel="noopener">57歳母親の首絞め殺害しようとした疑い　容疑で34歳男逮捕　倉敷署(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 09:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/91596098a77290f031b0b2accc82da7b67b85c8c?source=rss" target="_blank" rel="noopener">金田一ファン150人集結　横溝正史ゆかりの地を巡る　倉敷市真備町地区(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 21:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f069c134ade5dca2e528488a570f51852d70cd47?source=rss" target="_blank" rel="noopener">木工と漆芸、至高の技の美　岡山県重文認定の川野さん、塩津さん　新見美術館で記念展(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 18:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/120e2cc6a2f58114638066d21da1bec008365e10?source=rss" target="_blank" rel="noopener">青空舞うタンチョウ、真っ赤なモミジ、豊かな緑･･･名園の表情を月替わりで　後楽園が27年版カレンダー(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 09:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/56407919140110e7d47b64ab616559497a449e98?source=rss" target="_blank" rel="noopener">岡山市の環状南道路 来年1月31日開通　南区藤田―古新田間2.9キロ(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 21:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5491c496f8a9c3cd17f0a48d5f76c0aa5614bd34?source=rss" target="_blank" rel="noopener">岡山県倉敷市の水島工業高、コロナで学級閉鎖(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 21:37</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7e1c5903b1683b47679a2fe167fcd9791f35b9a5?source=rss" target="_blank" rel="noopener">岡山県内9校園で集団風邪　患者は94人(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 21:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7bc2142d00927a3bb3cca950ec1094aad2e32914?source=rss" target="_blank" rel="noopener">光で彩る幽玄な空間　秋の岡山「幻想庭園」「烏城灯源郷」会期終盤【動画あり】(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 21:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a02262413f5cfb1bdffbd28ff27d1ffdd30ab3c7?source=rss" target="_blank" rel="noopener">「五角」形の鳥居くぐって「合格」祈願を　岡山県真庭市の木山寺、「五福」の縁起も(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 10:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5426ebe0c0dc5fcd2068a0f3faf636b0dde4471b?source=rss" target="_blank" rel="noopener">投資詐欺容疑で台湾籍の男2人逮捕　岡山県警井原署(山陽新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 23:13</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

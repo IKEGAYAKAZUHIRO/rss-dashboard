@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-05 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">Google News TBS NEWS DIG</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.google.com/rss/search?q=site%3Anewsdig.tbs.co.jp%20%28%E3%83%9E%E3%83%B3%E3%82%B7%E3%83%A7%E3%83%B3%20OR%20%E3%82%BF%E3%83%AF%E3%83%9E%E3%83%B3%20OR%20%E8%A8%B4%E8%A8%9F%20OR%20%E5%BB%BA%E8%A8%AD%20OR%20%E5%86%8D%E9%96%8B%E7%99%BA%20OR%20%E5%BB%BA%E7%AF%89%20OR%20%E5%BA%81%E8%88%8E%20OR%20%E8%AB%87%E5%90%88%20OR%20%E5%88%A4%E6%B1%BA%20OR%20%E5%B7%A5%E4%BA%8B%29&amp;hl=ja&amp;gl=JP&amp;ceid=JP:ja" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE4tY1Z3eVlvTjVUSmt6c1BQR19MM1RNTHFKbk42R0ZjQzlOZ2NCbk5sOXc1N3Y0RzMxOUVQUGluZENEMjk1Z21nTy0waXlXZXNKUGpkUER4UUtZS1drZzU1QkdFQWs3bUU" target="_blank" rel="noopener">建設現場でのけが人・死者は昨年度１４００人余り 冬期は路面凍結による転倒が約８割 労働局が安全管理の徹底を呼びかけ 足場の確認を - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 22:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE1Xa2tlVERTc2I1RTNyT3Bkb3RIZDgzTDFjSFZBc0xzU19Va0pnR0dVSnVwZk92c1VUODFUdVRXdmkzcVo2dE41d0FmMWU5ZzRPbmx2eUZxU3Q4cU9iX1hMTmZrUlJiaVk" target="_blank" rel="noopener">「死刑を選択することが真にやむを得ないとまでは言い難い」親族3人を殺害した男に無期懲役の判決 精神疾患があると診断された男の&#34;責任能力&#34;認めるも「無差別殺人と同質の悪質性」という主張は退ける | 静岡のニュース | SBSNEWS | 静岡放送 (1ページ) - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 21:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE5URVBXT3NCd2dfWHpoN056NTlLSEJtOEtMVzVFVmc2aS01djFIUWRtUTUwQzFCSEQwWm5jUXpYczRLcWhCbHY0dms4QzRaT1NpR0xZUlk0cnJOSWhDbmpRa1hkZW1iTEU" target="_blank" rel="noopener">【倒産】土木工事手がける宮城・岩沼市の会社 市況の低迷で債務超過に 負債総額3600万円 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 20:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiV0FVX3lxTE9ZV2JySGE2aU9oVmhiY3UwOFk3YkpXQnhfTTBZSW11QmoyNUZkODZfOVJrVXR1S0lHT0lSaS1DZ0tBN3UzaTJDUXNDLW5EYXU1cWhfdWV1OA" target="_blank" rel="noopener">年末年始の作業事故防止 山口労働局長が工事現場をパトロール 山口 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 19:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTFBfaTFlalZhdGFLOFpnWUF6VmtBRTNVbXBIUm1iTFRHNUJjYTZ0cTlUMDJFVEsyV3JpOTlIZkxfZFVjUkNqa1lPS0lUaTlibURENkNrRTJFdXFuZw" target="_blank" rel="noopener">ヤクルト新入団選手発表会 4位指名・高田瑛大内野手(都城高)も登場 目標はゴールデングラブ賞 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 19:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE5TajhiQXBIVTU0anZRekxxVnV4OHZ0cExGQUtIcG9xaTRyYnJvQ0JvNVlhSzl0SzFPU1BLUnVNQ0dPUVVEMy01QkxNT3ZJU01vU0tvRURTREd6dw" target="_blank" rel="noopener">おせち料理などに ヤマメの甘露煮と昆布巻き作りが三股町でピーク - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 19:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE4zcUgtaTJNYVdSTlVYQmNRWGhWZTdvMnRIN05Bc3VjcGh4X0EzNThBbWdMWDR4VFNGZHM1MDVXT3V2cGNYSFF2WG1CM0Vnbm1leldVSDlfM011eG9yV0g2UG1ub21yeW8" target="_blank" rel="noopener">電気業界の働き手確保へ 新潟県電気工事工業組合が合同企業説明会 学生らに魅力伝える - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 18:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTFAwWTc2ZHd6TzA1OHBmeVFxclRib2J5SGxiRUhEOWY2TUhSRlVMbTI4eW81MzFzYy0zakoycElnUnk4VXJUZkQ0V0dKbkNJSWQ1Z2dsWFdOWEpuZw" target="_blank" rel="noopener">｢背後からいきなり20回以上刺す悪質な犯行｣ 女子高校生を殺害したなどの罪に問われている23歳男に懲役20年の判決 名古屋地裁 | 名古屋・愛知・岐阜・三重のニュース【CBC news】 | CBC web - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 18:48</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE1yR29NVk81NnN5OGFhZ0xQeGVvRXJicnMzcmhXQ0dZWVloVVRNdWxWUjNMemQ5eHM0bkhxUVE5NVRSR1pjRkNlRzRLekFGVG9xQ2MzdjgxX0Z3YU9jb1FrVndELUxjS2c" target="_blank" rel="noopener">「新たなにぎわいの創出に」仙台市役所の新庁舎で上棟式 2028年供用開始に向け工事が順調に進む - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 18:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE1GeHgtVEQ0UXFhS3J2bnRkMmVaejlRWEVUeEwxU0gyaGdqZHRTQS1mWHdWRVVDVUV0V3NvRU9YTk9FSXV4S0JRZDFUUUgxNVFDNEVmdF9ibUZRQQ" target="_blank" rel="noopener">岡山市の新アリーナ整備の財政負担 市政運営に大きな影響は出ないと大森市長 定例市議会で答弁 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE5WRnhKSzBqNmZYZlFibkhsX19OWktEajJhRml1aE52RDJjdGppSThZUWtnMXZWTWE5VElzYTEwcU9FbjNTVGZBcGhMaVdHelZySXZiZ1RBY1BZdENEYVFJYWlKdkdBVlU" target="_blank" rel="noopener">神戸市長「山が海に迫って可住地面積が限られている」「行動変容求められているのでは」全国初の“マンション空室税”条例案が可決 | MBSニュース | 関西の最新ニュースを分かりやすく。 (1ページ) - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 17:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTFBkcXFjRmtYRzlqbG1VcjFlWXJnUTRQZXR2SG1BSnRWZlhjbVBLZDl5SExjanJzejJvWWE0Q0dSaUxGY2x3ZmVOLW1kLW5aSk4zbjJzWUFNVm9lZw" target="_blank" rel="noopener">年末年始の建設工事現場での事故防止へ 宮崎市で労働局が安全パトロール - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 17:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiV0FVX3lxTE9XMGF6YnRJbDJOemltMG82d1BwbGktNENOaWw4M1FFUkNtVm1vUmZQdXVMR1d5Q0lkOFVMTmxvdGh6R1ZBOHd4NjhmTHNDOXhoMXlEcnJkNA" target="_blank" rel="noopener">年末年始の建設工事現場での事故防止へ 宮崎市で労働局が安全パトロール - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 17:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE9Bc25mR2tQZnFGZ1c3VW0yYmlxWVNySlY5R3lwZkRjNHYwQ25WVERYQ0N4M0k0VUZXb0JDM2NXZm9jQnpCaHNJdTJVM3FIeGszVjdwV1E2Unhpdw" target="_blank" rel="noopener">経団連と四経連の懇談会 四国新幹線の早期実現を 国の「ケーススタディ」が今月始まることなどを報告【香川】 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 17:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiV0FVX3lxTE9ZQkU5U2IzelpHUUozbTJtNWpCWUhoY0pzZWJHekVzUll5LVNiMGMxeEJxSDlLRURwN1A3TG1ydGlRN1h6T3JwZ1g3Z0RIMjFmNS04aXpBVQ" target="_blank" rel="noopener">【速報】29歳無職男に無期懲役判決 祖父母ら3人を殺害 刑事責任能力認めるも「死刑選択は躊躇を感じざるを得ない」＝静岡地裁浜松支部 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 16:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTFBvLVdLVWtXZmFhYW4wLVd3dHBPdjR3QmVjQ0tRRV9NSWRPNEtOakk4cEJUa1VtelNOc3pjenhQMjl1eDhiTFhmYXV2bmlVQ3ZqWURDNGMyUkU3dw" target="_blank" rel="noopener">麻生コンクリート工業 計画と異なる生コンを2024年運用開始の福岡空港の管制塔建設現場に出荷 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 15:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiX0FVX3lxTE1TV0tHRFM2WTNoU3F5Umo0T2xVN3l1Mm1PYV83Q1hjLVNKT1AxZzNiQWlhemItZFVfSU9UOW9mLTZJM3dVbzBscmh3bWJUUU10cUNZcWg0WVgtcVJuVUJR" target="_blank" rel="noopener">全国初の「空室税」条例案が神戸市議会で可決 評価額の0.7％プラス上乗せ 都心マンションでめだつ空室 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 14:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE1xaTFXTUgyY3ZDTVVzM01tdk1ucHhHRnlTbU03eHh6WWNyanB6S1NoRm96SUNGTmw2VFdJamhiZU5NMnJxajJkSHpnRm9NcThlOFprVWI5STdweDZiQmItdHhlRnA5c0E" target="_blank" rel="noopener">【速報】29歳無職男に無期懲役判決 祖父母ら3人を殺害 刑事責任能力の程度が争点に＝静岡地裁浜松支部 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 14:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiV0FVX3lxTE1WOWtMQURuRm84ZTZ2MXdDMXBDbk9ObzM1WTg3N1F4SERYSlc5Yk42ZHNjcG1QV0Y5aGZ4Mjc2SUJ1bkx3WWxkbThUeFpMUUphZElXazA3bw" target="_blank" rel="noopener">全国初「マンション空室税」条例案可決 投資目的とみられる空室問題視 一律0.7パーセント課税へ…2030年度施行目指す 神戸市議会 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 13:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiV0FVX3lxTE50ajY1WU1zTFp4RmxETVoxQ2piUVg0T3A4Z3V5Tk5LMTg2a09BZnp5ZEROYzdHUUZOVlZjcXRnNVJ1Rmd6akktVzBqb0VRRTlEVTdSdFpkOA" target="_blank" rel="noopener">落下のおもりを水中から引き揚げ JFEスチール工場でクレーン解体工事中に男性作業員5人転落4人死亡 川崎 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 12:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiV0FVX3lxTE9iZ3huenBVcUpNNGduNXNsZlRkOEZ0MlcydGZNVlpaLWRZVUlCcHhMZ0xrSmhoVVRpYTg5M0JYVVl0bTIzOU5aYUpiV2ppSnMyamlGcThYaw" target="_blank" rel="noopener">【解説】投資目的は抑制できる？全国初の「マンション空室税」条例で神戸市どうなる 課税額は？6年前のタワマン規制との複雑な絡みを指摘する声も… - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 12:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE5kT2RUUWtVOHZ0UUlGSmFTQWtVZ3lTaGFhVE8tSy1Lc2RLWDdfRkU3UVVnSlo5QllRa082U1ZISjZDTDBJbWR2UHEtb1Q3WmRkLXNzNVloMDFzUXloNll3aFdZNUMyMHM" target="_blank" rel="noopener">【解説】投資目的は抑制できる？全国初の「マンション空室税」条例で神戸市どうなる 課税額は？6年前のタワマン規制との複雑な絡みを指摘する声も… | MBSニュース | 関西の最新ニュースを分かりやすく。 (1ページ) - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 12:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE8wSl91b3A4eEtTTlZDOFZtcHVCUkhweTd3d1lYWmlZQmdCanhjdFN4azNhSjZkckhBN1VkLUJHS0JXVk5CSWZBM0tEWVduNWxTZkhkZkNGMS1XZw" target="_blank" rel="noopener">全国初・「マンション空室税」条例案可決 投資目的とみられる空室の多さを問題視 住民票なしなら一律0.7％＋上乗せ課税 神戸市議会 | MBSニュース | 関西の最新ニュースを分かりやすく。 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 12:23</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE84d1RDNUdVWXVMQjh5N2tmZGNwZERZY0l3N1hQM0FQZXpLX0pyY3lVRUpjUk1iVUJWRjl3TzM0MTVuUkwxUlVISFdYVXNzdWFxX1AxcWRqNnNIM2ZpQUZBQ0J0OUVrN0E" target="_blank" rel="noopener">半導体の需要拡大を背景 旭有機材が延岡市に新工場を建設へ 投資額約175億円 半導体製造装置向け小型精密バルブなど製造 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 12:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE5uZGdOU3d4clBpUmJYNVhKMEk5WTNjRkJyUUNYX01abmlMampIcjNTNm1UUWMxZnoxWW5WRlhrYllCMW5fY09pM2xIZy1mQU1OZm5ERldSODdiVzNDWEk3eXM0a0hicHc" target="_blank" rel="noopener">閉鎖されていた岡山市役所新庁舎の展望テラスの開放を再開 安全対策を強化 午前8時30分から午後5時15分まで - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiV0FVX3lxTE1CMXVVOTdTeXFoZUNkZm5WMS1peC1kY2hrcm5FOHlndnVNVTJJWVZiYms3MnI0Wk90Z0Y4ZGlHMVVldTFKVERyZUVFN0Ewc3dTMEN5Z19Iaw" target="_blank" rel="noopener">閉鎖されていた岡山市役所新庁舎の展望テラスの開放を再開 安全対策を強化 午前8時30分から午後5時15分まで - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE1HVE15eTBHMXRYRDhBX21MQ1J5RkVKMDFneWFfYWdTYzFfa2RMTVAtUXA0dExMUEptUlhTR0Ztb0NFdmpVckhtX3BKc3lFLXBZb1RUblZTOXN3NzFLVkk3UEZBQXotcDQ" target="_blank" rel="noopener">建設業界で働く卒業生が高校生に就職助言 塩沢商工高校で2年生約20人が座談会 新潟・南魚沼市 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 11:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiV0FVX3lxTFA5dHhNQnhnbDN0d2Y1eXhIa1Q0cWE1X2swMkxsQlFKUW00elRoNEdOMWFuX3dXbVVIODVmdjBBSGRQblFqdUdua0h5Wk5tZjd6cWRXZDhzUQ" target="_blank" rel="noopener">建設業界で働く卒業生が高校生に就職助言 塩沢商工高校で2年生約20人が座談会 新潟・南魚沼市 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 11:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE5TeUpObFdtNEx1M1NPTjFldW9LOUFULVhhdldUeF9QZlpaRXdGWUFEN1RzeXd3dUFrMkdydl9jcm9XSDBYSENoS0JpeWlxQzNuLXFTRmtvMzZtUmZ3SGlSZ0NKS3pHZE0" target="_blank" rel="noopener">“求刑は死刑” 菊川市で親族3人殺害の罪に問われた男に12月4日午後判決 責任能力が争点＝地裁浜松支部 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 11:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTFBxSHpFZEptWTlCTDZRd25QR0xFSXRWblh6UkEwcXg3RExJNzNnczdueWMzdnVaenBtUXBoaHh4Zlc1Vzl3TGhEcXZjOFBDXzlVOGV0ZWVPSENNZw" target="_blank" rel="noopener">“求刑は死刑” 菊川市で親族3人殺害の罪に問われた男に12月4日午後判決 責任能力が争点＝地裁浜松支部 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 11:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiV0FVX3lxTE0taEN2UW9xYVcwcTcxbG9rTURHSkVVV2pOeTJBVmhiQkZqd2ZteDFuYmNSbWMyZ0t6UWgwbEZYTkxtLXh3T2VnXzA3ekRtRVdTWnVXcmZIbw" target="_blank" rel="noopener">全国初の「空室税」条例案が神戸市議会で可決 評価額の0.7％プラス上乗せ 都心マンションでめだつ空室 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 10:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE9saEJtaGdOU1cyR05BUjVwNmxPTFppdUFkNEhZTHB0eEt5bVlvZjBrbW03R1haV0ZMV2REaE53dXhWYzRHYVMxYmFUU3JIV3hYMFgyckhVdlFJdw" target="_blank" rel="noopener">全国初の「空室税」条例案が神戸市議会で可決 評価額の0.7％プラス上乗せ 都心マンションでめだつ空室 2030年度施行へ - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 10:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTFA0Mmxfa25sRHFtOEx3dWdqaXE1d3ZNclA1SjJpQjJsOURGbEFjbDBUNjF3cHVUVTA5N2gzS00xSHZQYnhiU3lQa0phaHEwclRqQ1g0NVlsS3RhblZ0ODB2X2c4dGVyWkE" target="_blank" rel="noopener">リニア本線トンネル工事 掘削率は全体の「２５％程度」ＪＲ東海 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 08:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiV0FVX3lxTE9oYzhrLUFJanBwR0FHaENVQ3duQkdQMzdGa1BBVXRnN0hCM2RHNHJtTjdXRE5KWG5oTFh2MlZpUDRyck1fTFFEUGwxWVdabFFGTXBCZHRxbw" target="_blank" rel="noopener">リニア本線トンネル工事 掘削率は全体の「２５％程度」ＪＲ東海 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 08:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE9RVEUxVzFtM25mdDdFYmVSWlhhSDdHTmhUUXgyOGlpbEJWTUdFMzFXb1hnZTRBaGE0d1NRbVFBMmtXRWk2WV91MU5OXzRBc0c4OWFUQnE1dTV3TjRXT2NGeDJBakc2dDA" target="_blank" rel="noopener">宿泊客は2倍 長期滞在は15年連続全道1位“廃虚の街”と呼ばれた釧路駅前が劇的変化、老舗跡地の更地化とホテルラッシュの裏側 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 21:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE1CVE5TLW5pVTd1VE5YRXFlWEZBckpLWUdQUkwzMWdzbklUeEt4ZWdMM3VCWDZVOW5pUERXMEV0bTJtblR3bl9Ob1ZYdVNZcEwyc0RCQ2toczEwalVkMENvR29VVThXLUE" target="_blank" rel="noopener">迫る三島市長選 市役所の庁舎整備が争点に 出馬表明した4人の考えは？＝静岡・三島市 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 20:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMidEFVX3lxTE1IaVlFc3BZUlBvTXZDcF9LRjRPNzBlQkF0LW5wZG1YWVEzVGVYeGF6akFzWXpXcjU1ZnloVktVRy1SNU5YbXpNNDF4Q09TUjk1M2x6LXVlSnlTSVN5YkIwX3lyQ1RzSU5kcmd5WThFb3BxajQ1" target="_blank" rel="noopener">【2027年は市場の&#34;混乱期&#34;に】牧野知弘氏／契約率が7年ぶり50%割れ／手付1000万円を捨てる人が続出／業者が&#34;持っていけ泥棒&#34;の安値売りへ／今買うべき人と待つべき人【CROSS DIG不動産】 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 20:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZEFVX3lxTFBvcm94S0xpa1B3TVBORGFKMnl0ODJvWWRkSllRX2R4czVQaUkxX3pETHFCWXk5aWplS1d2WWMzY2Z0OC1JanhiUGdsbElwVEd0ZW5MdUZmWEdLZFByN0JNalJSMmY" target="_blank" rel="noopener">園児切りつけなど罪などに問われた元保育士の控訴審 福岡高裁宮崎支部が訴えを棄却「一審判決に不合理な点ない」 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 19:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE1KSjNqVldWVVVTVi03QVJBUk1XeXUyR1VhbS1PeVZvOHRlLVNmNlZjWnBPOG5DTUtrYXplZVA5QnlMbE9SaGZYekpYX3dwRkRFSjE0bVNyamV6Ujk0UGZhWExsNEZ6cTA" target="_blank" rel="noopener">モンテディオ山形新スタジアム 観客席の大枠が明らかに！ 進捗状況公開 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 19:49</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE16Qmk0a2lsNnI4VHBNWUo3TVl3eVNmQTBhVmJQYmtvd3JjU0VUVEN1Yk0xUzdXQmlYeDlwTU93al9ycGpBRnh5YVYzTEFTUkc3ZDM2NXhwaHJyZw" target="_blank" rel="noopener">モンテディオ山形新スタジアム 観客席の大枠が明らかに！ 進捗状況公開 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 19:49</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE5yWERIUDAxZ1V1S04yRmVmSXQ4STREN2c3NGd6V3NhZkhxbmxJblZxNTdjU0NVRUtWaVg2VHphZXh5YkdyZXIzY2xvNm9MeEJVdi04VGNleGs4cEotTVBrMlRxMjNvZzQ" target="_blank" rel="noopener">仙台市議会12月定例会が開会「複合施設の整備費用、削減の見込みをどれだけ示せるか」が焦点に - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 19:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiX0FVX3lxTE8tYjVFMk1kUmQ4ZEtjNHpEMlBCOXhlbFg5aXhSUlk0ZXBoZEI0U0QxOGZJOHpDOGpPTWE5MkVnN2d1Zk5fTjhRZm5tTTVSLWZNNUIxODk2WDJXTkhLdU9r" target="_blank" rel="noopener">名古屋駅前を色鮮やかな花で彩る｢おもてなし花だん｣ パンジーや葉ボタンなど16種類約600株を植え替え 再開発工事が進む街を和ませる - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 19:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE9haGhCNkRHZ182bDdJaGRHQ2tKeGp1QngzTWxpZ1UzOTRiaWZOOC1QR3gyaTAtdm91M0RzeHdnZEN2Z3ZZRXJHZ3Q2SllEeGFINjhwR3V6c1MwNEdQalNPWTlIVDh6dkE" target="_blank" rel="noopener">「ガラスが倒れるのを防ぐ対応取られず」柏崎刈羽原発の作業員死亡事故 稲垣所長が地域の会で説明 新潟 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 19:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE5YdmFndjFlNjB5R1hCRGNhRHBLOWZOSzB5aGNEVHh0SlZTZ1JybW1oYnZSeEluQWwwejZfME5NUnZzQmFFcGNCZDBvQlZ6dFNndWJzMkYwMnZYUQ" target="_blank" rel="noopener">名古屋駅前を色鮮やかな花で彩る｢おもてなし花だん｣ パンジーや葉ボタンなど16種類約600株を植え替え 再開発工事が進む街を和ませる | 名古屋・愛知・岐阜・三重のニュース【CBC news】 | CBC web - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 19:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE0xdmEyV3R6Q045QzItcVEzSWRBeWZzNll1THBFd1l4REJsdGtXazlacGZvLUdjUFZXRkVrUzl5RG45Q0VHSlBBQ3N5UkJxWDY2YmVfLXBOU09fSUV0MkxSTTk4aExYREU" target="_blank" rel="noopener">「重篤な後遺症をもたらす傷害を負わせた」次男（当時3）の父親（35）に懲役6年の判決 福岡地裁 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 19:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE82WDh6VXRHeVBUbHk2X1VDTmN0Y1lXek5PWFNnTkdOSVJuSFRZdXJZdndqdmJicWpWMG13NXJrdTh0WjY0YnlJbEgxTGZmS2JvME1UN2xtalhoUQ" target="_blank" rel="noopener">トラック放火で無罪から懲役2年に 「自白させられた」と主張の37歳男に「考え難い」と差し戻し判決 熊本地裁 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 18:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE1ZVml1WWRCNkhDSWZ5b1MxVXlKWDZXY0ZLb3QtREQtMEtfUWZrc3dfR05ONU9aWmF6QVI3RHNsTXpvNHZZamtwejIzNmFhOW10X0E0bkJ3UmJNYnBIb3FxRTdwalhmTHc" target="_blank" rel="noopener">トラック放火で無罪から懲役2年に 「自白させられた」と主張の37歳男に「考え難い」と差し戻し判決 熊本地裁 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 18:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE9VLXpqWFNsemtoQmdKRUZJQXJtWlpWTHBGODN6Q1A1Q19zaC1rbXJSaUpNeTBTTVd0dVo2Q2g0UWRtMVd2blItQzhrcjZKYzlOcmJsZFpmQkJQRE5MVVNYdkpOMHBmU2c" target="_blank" rel="noopener">美容・ネイル・フィットネスジム経営会社が破産申請へ 負債総額1億2400万円 仙台 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 18:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE8yYVlIVXZ0REZFeFllMnNhcVRyMWp6eFR1OWEyNnUwRERCazU1UmhJLXdtYkJZRmtVeXVxNDZZOXlyZDlPSldadkFuWnMtOHVURlFEbTZTSllINTJaa2NXemlSazZmZ00" target="_blank" rel="noopener">年間赤字100億円、長崎市の節約案…建設予定の文化施設から削る「2つの機能」とは - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 18:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE5iOC1jSVdGbUlNWlIxb085dllqSGFGTmxlSXROYUh0cnpjVlhuSnoxcEkwYm5tUXFiQXM1QUljZjN5YzBEd2pBcE1pVVRUWFZQSEFYWGtnVTV6Zw" target="_blank" rel="noopener">年間赤字100億円、長崎市の節約案…建設予定の文化施設から削る「2つの機能」とは | 長崎のニュース | 天気 | NBC長崎放送 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 18:01</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

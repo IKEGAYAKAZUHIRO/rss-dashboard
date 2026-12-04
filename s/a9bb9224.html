@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-05 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">レスキューナウニュース</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/rescuenow/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4e75b922720f0eec09ef3bae966570a721d1d51f?source=rss" target="_blank" rel="noopener">〔地震〕熊本県八代市などで震度4 津波の心配なし(12/3)(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 13:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3ce7f905c2186dd9f4d0d5f7b933e8df84e83853?source=rss" target="_blank" rel="noopener">西武池袋線・秩父線で人身事故 運転再開(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 12:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a142d48772a25cb6323c85215faf61e18f2f0713?source=rss" target="_blank" rel="noopener">西武池袋線・秩父線で人身事故 一部運転見合わせ(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 11:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/879bf4e55dc5ac9e3c00166e13504157ebd1c485?source=rss" target="_blank" rel="noopener">西鉄天神大牟田線で踏切事故 運転再開(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 09:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6df826689726ac6b45fa9210f3def368a24232c2?source=rss" target="_blank" rel="noopener">〔海外地震〕台湾でM4.5 宜蘭県で震度4級(12/3)(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 07:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d9b5e99293fd1f9e71b748f4c2394feeec4fcb86?source=rss" target="_blank" rel="noopener">西鉄天神大牟田線で踏切事故 一部運転見合わせ(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 06:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2fff23058490d1ef20a6af73d07fc51512f840dc?source=rss" target="_blank" rel="noopener">〔急性呼吸器感染症定点当たり報告数まとめ〕全国の定点報告数72.71人・平均上回る水準(2026年第47週)(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 23:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/02f6793a0c81f0723c56381884c5b5d75474756d?source=rss" target="_blank" rel="noopener">〔海外地震〕メキシコでM6.8(11/30)(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 23:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/247e745e6e1407f9082bb33b43e29addf5faec59?source=rss" target="_blank" rel="noopener">総武線(快速)で人身事故 運転再開(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 20:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fe6f43de5d284971342456b802d7ba654105df46?source=rss" target="_blank" rel="noopener">高崎線で人身事故 運転再開(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 19:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/db1500a5ef7cd72994d8a462788670b048b844b6?source=rss" target="_blank" rel="noopener">総武線(快速)で人身事故 運転見合わせ(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 18:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8d058d8cd57fe121564bd2b4bea3919fd3849b7e?source=rss" target="_blank" rel="noopener">JR神戸線で人身事故 運転再開(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 18:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/868f30dad7ff02f803b8e370678996e205bd1358?source=rss" target="_blank" rel="noopener">高崎線で人身事故 運転見合わせ(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 17:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d90d7352b5acb16f289757b153eca0e17ca7f18f?source=rss" target="_blank" rel="noopener">JR神戸線で人身事故 一部運転見合わせ(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 16:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6475f99005f725cb59bf93a7005d9f6bd5521724?source=rss" target="_blank" rel="noopener">〔海外地震〕アラスカでM7.4(11/30)(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 13:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bcbc9e0988366830ea2905ab7cd06bacb9587d4b?source=rss" target="_blank" rel="noopener">近鉄奈良線で人身事故 運転再開(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 21:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/88e80992554b5c35ec65ed4c7c67b50b374f25db?source=rss" target="_blank" rel="noopener">近鉄奈良線で人身事故 一部運転見合わせ(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 20:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0860deb8751d7704747353a3f2155fe4dce415bc?source=rss" target="_blank" rel="noopener">京王線で人身事故 運転再開(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 12:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/593db1797340b8a96f01e8fa719e6ce9c4e2cea9?source=rss" target="_blank" rel="noopener">京王線で人身事故 一部運転見合わせ(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 11:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f718029b417790220abe1d365f9638164da35a3d?source=rss" target="_blank" rel="noopener">〔海外地震〕ロシア・カムチャツカ半島でM6.7(11/28)(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 23:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1bec58f311619cdcb8262fe78f8cd3b980d030de?source=rss" target="_blank" rel="noopener">近鉄南大阪線で人身事故 運転再開(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 18:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/08ddb366bc34d990786c3008d789578680ee4fde?source=rss" target="_blank" rel="noopener">近鉄南大阪線で人身事故 一部運転見合わせ(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 17:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c98bf8646134518dd02e27d78362eb1889918d97?source=rss" target="_blank" rel="noopener">西武池袋線・秩父線で人身事故 運転再開(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 19:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/855d2a0ac80a92ed15dcb8382254acc8b5f74adb?source=rss" target="_blank" rel="noopener">西武池袋線・秩父線で人身事故 一部運転見合わせ(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 18:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3209a7b485e170ef91fc9dcc9f632e92de0bc4bc?source=rss" target="_blank" rel="noopener">総武線(快速)で人身事故 運転再開(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 01:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c928a39c3dbbc31a762cf0c1172b07951055a821?source=rss" target="_blank" rel="noopener">総武線(快速)で人身事故 一部運転見合わせ(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 00:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0480980da5388bd43d502d0c358fd688b00b7f2d?source=rss" target="_blank" rel="noopener">〔海外地震〕台湾でM5.5 台東県で震度4級(11/26)(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 16:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/76f0f1035226728f7033be92bb641a95964ff670?source=rss" target="_blank" rel="noopener">近鉄京都線で人身事故 運転再開(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 01:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f9932985add90b14a42d5d9fced925990d77d237?source=rss" target="_blank" rel="noopener">近鉄京都線で人身事故 一部運転見合わせ(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 00:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/38124ebe317c50b5a989ed114637110e218e05a5?source=rss" target="_blank" rel="noopener">常磐線で人身事故 運転再開(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 16:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bd8f20334c19e15736aa25f3f1f16b4432383c57?source=rss" target="_blank" rel="noopener">常磐線で人身事故 一部運転見合わせ(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 15:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d894b61c551ac2ffcc1b5d4146165a69b9c6850c?source=rss" target="_blank" rel="noopener">JR宝塚線で人身事故 運転再開(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 00:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e9a52a2fc1ff7186976e55798aeac2865d51d740?source=rss" target="_blank" rel="noopener">JR宝塚線で人身事故 一部運転見合わせ(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 22:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cff158f107332b81a22727b992dc03fc4a63fc54?source=rss" target="_blank" rel="noopener">〔急性呼吸器感染症定点当たり報告数まとめ〕全国の定点報告数71.30人・平均上回る水準(2026年第46週)(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 22:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/70aae48f49a277b8e7b785cac80c3bdf6f151254?source=rss" target="_blank" rel="noopener">阪急宝塚本線で人身事故 運転再開(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 20:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bb1ac188624468e989179376573823c58eec070e?source=rss" target="_blank" rel="noopener">阪急宝塚本線で人身事故 一部運転見合わせ(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 18:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/28ffbcaff9f55acc820b752d87c87be0556129b6?source=rss" target="_blank" rel="noopener">南海高野線で人身事故 運転再開(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 09:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c14ce65e7f9c16ab24d43af47dec8d7475b1ed7b?source=rss" target="_blank" rel="noopener">南海高野線で人身事故 一部運転見合わせ(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 08:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2043663a0ff5546646a2c651a17aa0ac917db008?source=rss" target="_blank" rel="noopener">〔海外深発地震〕バヌアツ地域でM6.5(11/23)(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-23 12:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ee110c3c78c78dc86694dbf4c989187c66edafa1?source=rss" target="_blank" rel="noopener">西武池袋線・秩父線で人身事故 運転再開(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-23 09:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/54f35935b54537a555841ea4e1588247896f53ce?source=rss" target="_blank" rel="noopener">西武池袋線・秩父線で人身事故 一部運転見合わせ(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-23 08:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/18de807ba8c1da39d1f1c359c6a911efcd327242?source=rss" target="_blank" rel="noopener">京王線で人身事故 運転再開(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-22 18:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/57c3396ad6ab020dda9c10bd92da9208cb221d41?source=rss" target="_blank" rel="noopener">京王線で人身事故 一部運転見合わせ(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-22 17:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f16025e5b6dfe1ba75ee43c061658d4a0f4702dc?source=rss" target="_blank" rel="noopener">近鉄大阪線で人身事故 運転再開(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-22 12:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2a822dc3862a560c55743cb49dce9f0c4244db01?source=rss" target="_blank" rel="noopener">近鉄大阪線で人身事故 一部運転見合わせ(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-22 11:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/70e37c5378988864ee050a89e00b15dfde77e033?source=rss" target="_blank" rel="noopener">京成本線で人身事故 運転再開(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 23:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6d65318ecba80e66fe1171b84a3f33097440fb38?source=rss" target="_blank" rel="noopener">京成本線で人身事故 一部運転見合わせ(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 22:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bfd106da6e138d4d3dd9e6cbe9032ca2ef37cee7?source=rss" target="_blank" rel="noopener">小田急小田原線で人身事故 運転再開(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 22:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/78817301ee4760067e8fc8121aa0b85714b82688?source=rss" target="_blank" rel="noopener">小田急小田原線で人身事故 一部運転見合わせ(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 20:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/78dd676114753dd8c5f56be389f8deb5a96b51a9?source=rss" target="_blank" rel="noopener">〔海外地震〕東ティモールでM6.8(11/21)(レスキューナウニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 19:30</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>
