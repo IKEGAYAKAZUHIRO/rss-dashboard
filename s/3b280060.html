@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-12 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">新潟日報</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/niigatan/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dfd01edc9e8226e41ed71f4897b29db960143937?source=rss" target="_blank" rel="noopener">能登半島地震で被災した野球場の再整備、新潟市が方針転換しナイター設置へ(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 11:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a1565f049fe7b77f245e4eda0188d57c3ce4f20b?source=rss" target="_blank" rel="noopener">戦中戦後の「埋蔵年金」で1千万円超…亡き父の「軍需工場」の記憶が手掛かりに(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 10:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/54ced65956429effe5db2b444364d386c5024838?source=rss" target="_blank" rel="noopener">【独自】新潟県公立小中学校の教員、欠員が最多96人に…その背景は(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 12:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cd570b72d38ba52f49c9991bd8682781f4911418?source=rss" target="_blank" rel="noopener">夫妻だけだった伝統工芸品「小国和紙」職人に新たな後継者！「産業として残したい」(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/384fe12d37e55ebd0b177f4fdd62ba72c88d2c7c?source=rss" target="_blank" rel="noopener">【独自】新潟県内のクマ出没件数、昨年秋の3％に大幅減　木の実豊作、来年は大量出没の恐れ(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 10:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fc583717d5225500b5606c7899ca583af967e6b6?source=rss" target="_blank" rel="noopener">鮭激減、全国唯一の伝統漁「コド漁」が存続危機…最盛期迎えるも「今年は最悪」(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 11:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e1bb7bb4878555b04c6c4f7947e81e5980ff48d1?source=rss" target="_blank" rel="noopener">「訪朝なら命を賭して随行したい」 横田めぐみさんの母･早紀江さんが語る人権…孤独をも恐れぬ覚悟あってこそ(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 10:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/40f021cfa57d05ec6a59f6d94d9bb761272a0ac1?source=rss" target="_blank" rel="noopener">軒下に塩引き鮭ずらり、寒風でうまみ凝縮中！村上市で冬の風物詩「鮭塩引き街道」…不漁反映で昨年より少ない38本(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/27dfbf9bc39fee95f83578e1d3b78be58cdbcd58?source=rss" target="_blank" rel="noopener">長岡花火「フェニックス」の時間繰り上げへ　新幹線客乗り切れず、開始時刻前倒しも検討(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 17:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b6280b93dab022aca0711d0c9307964d5ff887bd?source=rss" target="_blank" rel="noopener">［不審者情報・新潟］女子高生に裸の上半身と陰部を見せつける・小千谷駅付近の地下道（12月3日）(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 15:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fbdc8cadade40e171e3f75e069e843c487b06735?source=rss" target="_blank" rel="noopener">駐車場は新たに設けず、公共交通機関の利用促す　新潟市の1万人規模アリーナ整備で基本構想明らかに(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fbca57b01fe3a12f428e92bd19730e8215f8ff10?source=rss" target="_blank" rel="noopener">スキー場黒字転換へ勝負の2年目！東京のIT社長が「支配人」として常駐、収支改善への新たな策は(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-06 12:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a307109a00db687cb1c70dd3be6f646beb255296?source=rss" target="_blank" rel="noopener">14人犠牲の蒲原沢土石流、きょう6日30年…句標に宿る慰霊の心、遺志継ぎ子らが守り続け(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-06 08:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e0fdab17c4a7a699e28a6d3840c3508ee16b4056?source=rss" target="_blank" rel="noopener">第三者委員会設置は「一番手荒い」…議会の考えにズレ、営業休止に懐疑的意見も　いい湯らてい不適切な衛生管理問題(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 15:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2948998ba81d550ea760245f43ce61b2015dd558?source=rss" target="_blank" rel="noopener">新潟の高校から旧帝大への現役進学、3年連続減少　県教委が示す課題(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b309781f31e48d1a536bd74b476abf39facd8c5c?source=rss" target="_blank" rel="noopener">【動画あり】柏崎市の社員寮で火事、男性2人搬送(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 12:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ad0ae9a7c2264de66d59476635d00544514d1fd9?source=rss" target="_blank" rel="noopener">新津温泉が「湯シュラン」最高賞の三つ星に！新潟県内唯一の選出…漂う石油の香り、とろりとした泉質評価「人生を変えるような湯体験」(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 12:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0a7dc4838c331dc2cfd4bc531f590f5c2fdecfaa?source=rss" target="_blank" rel="noopener">【独自】米山隆一元衆院議員、中道改革連合を離党へ(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/acdfcdc11d2016908324e06dbe81146ddaec811e?source=rss" target="_blank" rel="noopener">【動画あり】新発田市本町1で住宅火災、女性2人が病院へ搬送(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2a4b0135cffb173eab220b0a84bc7381241c6be6?source=rss" target="_blank" rel="noopener">半世紀続く手仕事の傘づくり、創業130周年のオーロラが描く次の一歩 …地元への感謝祭を12月5・6日開催(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 10:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/19b8604e4f93f7994efa742f977123e58280ed02?source=rss" target="_blank" rel="noopener">大河津分水「東洋一の大工事」から100年超、着々と進む「令和の大改修」工事残土は鳥屋野潟南部開発にも活用(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/aee1edc93f60e020b74b548479a2858d32386236?source=rss" target="_blank" rel="noopener">【独自】妙高の大規模リゾート開発、中核施設６棟から４棟に集約し､大型化の方針　利便性向上図る(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 14:27</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a1f2d466d39a212449705c042155b2b6b491614f?source=rss" target="_blank" rel="noopener">「競争厳しくても」島外の高校へ…佐渡を離れるスポーツ少年たち　進学人数は「大台突破」大半が私立(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0a7175de7715b3512f8ba1027551758f1a134c88?source=rss" target="_blank" rel="noopener">災害時の避難所「ペット受け入れ可」でも居場所は屋外かも…それでも「一緒に避難が原則」の理由と対策(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 10:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e877a4c1fa6d59d80c3dd4407c78fbd93b0117d2?source=rss" target="_blank" rel="noopener">ガラス下敷きで男性死亡、死因は胸腹部圧迫による窒息死と判明［柏崎刈羽原発］(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 16:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b0f544b28a359f5dc191f5d373a4be96a07b9722?source=rss" target="_blank" rel="noopener">いじめと「指導死」、８年で生徒２人が自死　同じ高校でなぜ…教訓は薄れたのか、2人の遺族「結局人ごと」(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 10:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1af87934fdcff1fbf5d5e276479ab521a132d145?source=rss" target="_blank" rel="noopener">【注意】雪で中央線が見えない → 幹線道路でも法定速度30キロに？  改正道交法施行令受け、警察が周知急ぐ(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 16:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/898a1c5ff431388a771fcecb631750e94e9bc636?source=rss" target="_blank" rel="noopener">ＪＲ新潟駅に「伊右衛門カフェ」オープンへ(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5dbdd942e266aada628ba1cf84bb20ab8a78f0a3?source=rss" target="_blank" rel="noopener">「死亡事故起きかねない」と10月に所長が指摘も…ガラス下敷きで男性死亡の柏崎刈羽原発、相次いでいた人身事故(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-23 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8906fb11ac34ae644a7f35ff81b62e09561f6d50?source=rss" target="_blank" rel="noopener">新潟銭湯めぐり、心も体も満たされる　こだわりサウナに焼き鳥店併設も…(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-23 15:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/645d56275faf966e699de974e4d344960afc681e?source=rss" target="_blank" rel="noopener">イオンなど7店入る「アコス」荒川ショッピングセンターが閉店へ・村上市(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-23 12:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2d5ec01dea804da80953d77b523f073f4fcbe83b?source=rss" target="_blank" rel="noopener">【動画】新潟市中央区沼垂東２で火災、1遺体見つかる(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-22 17:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f1b2cd9549b5efb7415761baeb7db30e47dfcb42?source=rss" target="_blank" rel="noopener">柏崎刈羽原発でガラス十数枚の下敷きに、38歳男性が死亡　東電は発電所の全ての工事中止を発表(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-22 14:27</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1fce1c7740f824e3f369f348a129c958f6e5f429?source=rss" target="_blank" rel="noopener">公営住宅の４割が入居時に風呂なし…「健康で文化的」か　生活保護受給者「惨めな生活」で入浴は週１回、体重は７キロ減(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 12:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9a6a403e3c76a46bd365e00660ac556e50db6ec6?source=rss" target="_blank" rel="noopener">“冬の貴婦人”のシーズン到来、西洋ナシ「ル・レクチエ」が販売解禁…香り芳醇、甘さ濃厚！(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 11:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fd49b24013dd7539d497146ae9514ca32dcf9f5a?source=rss" target="_blank" rel="noopener">長岡花火のチケット不正転売の疑いで群馬県の男を逮捕…5倍の2万円などで(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 11:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f8be80d665a478df6705fa0e7ffb41c52e1305c1?source=rss" target="_blank" rel="noopener">バブル崩壊、倒産、借金・大病を乗り越え…40年ぶり帰郷の男性が柏崎市に総菜店「地元に恩返しを」(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 10:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a940d3cd8a218b4498d3ac27c796d9b9f3241a25?source=rss" target="_blank" rel="noopener">［江夏豊さん死去］新球場の始球式…苦手なハレの舞台に出た理由は、広島時代の盟友・三輪悟さんの頼みだったから【インタビュー再掲】(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-19 10:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/106ba99719168545f87b40e88b81d157e226b001?source=rss" target="_blank" rel="noopener">ケヤキ植樹半世紀で4割減…「健全な状態の木はない」、冬の光の祭典維持へ模索／新潟駅南口のけやき通り(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-19 09:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/55d104aaec945a336e25295f6de21079160904dd?source=rss" target="_blank" rel="noopener">佐渡名物「たらい舟」で集落がパニック？矢島体験交流館の観光客急増…車が立ち往生、船頭足りず「舟に乗りっぱなし」(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-18 16:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/40f76ffd22f7b15daea0f1ff6496b7fffa4fcc61?source=rss" target="_blank" rel="noopener">「営業の一環」「請求すると目を付けられる」納入業者の無償作業に公取委警告、業界の“悪習”断ち切れるか(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-18 15:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4b129fa69c9c0112cb84f83ab75565c36e7489c6?source=rss" target="_blank" rel="noopener">熊の出没を防げ！放置された柿収穫、ジャム商品化へ…長岡農業高校が目指す地域還元ビジネスモデルとは(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-18 14:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/139eba1b41623aeb21e115126181f783842878c5?source=rss" target="_blank" rel="noopener">自分は職場、子どもは学校…原発事故が家族バラバラの時間に発生したら？架空の物語から考えた(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-17 11:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/91007caefb9dd293cb8152b16c1431319021b6e2?source=rss" target="_blank" rel="noopener">1977年11月15日、めぐみさんの足取りは…なぜ拉致された？偶発か、女性狙いか　未解決のまま49年【動画あり】(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-15 09:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5c00dd41e61bcb328ddc0882081b2e91a9ad886a?source=rss" target="_blank" rel="noopener">横田めぐみさん拉致49年、「人間の命をなぜ取り返せないのか」母早紀江さん訴え　新潟市で拉致県民集会(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-14 22:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c400437130092f8659e8594cbbcc628d8134d2b6?source=rss" target="_blank" rel="noopener">［不審者情報］女子小学生に車の男「何年生、今帰るところ？」・新潟市西蒲区（11月11日）(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-14 12:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fc36cecbc0e5f033982c2eee935b375391b11abd?source=rss" target="_blank" rel="noopener">［不審者情報］警察かたり女子中学生に「下半身何も履いていない人がいる」・新潟市東区（11月4日）(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-14 12:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5cd2f09e36bade78d1668de95ba1453a6e7a6a19?source=rss" target="_blank" rel="noopener">新潟市西区に新たな大型住宅地、122区画販売開始　ＪＲ新潟大学前駅近く(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-14 11:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/aee70ae311d7405d0892b657f7a0afd5b5aae286?source=rss" target="_blank" rel="noopener">長岡工業高校ロボット部チーム、雪辱果たし全国初優勝！実力出し切り悲願達成(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-13 10:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9db288af9ac42186997d338692b9161f3988b447?source=rss" target="_blank" rel="noopener">地方発…全国初の「プレコン外来」開設　母子の健康、妊娠前の口腔ケアから(新潟日報)</a>
+        <div class="app-muted text-xs mt-1">2026-11-12 11:54</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

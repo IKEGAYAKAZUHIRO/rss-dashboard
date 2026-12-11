@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-12 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">大分合同新聞</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/mjikenbo/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/96fb255de6cdebb222e1a6ff23869f92f856ac1b?source=rss" target="_blank" rel="noopener">日出町が移住者ら対象に交流会を定期開催　自然薯収穫など多彩な体験「人間関係も広がった」(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 11:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/97d134cea6933c6de669948f21e5c7ead1a05131?source=rss" target="_blank" rel="noopener">竹田市の小5加来さん、武者姿で観光客をお出迎え　岡城跡で活動「町おこしに役立ててうれしい」(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 10:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0dcb992a7f8c915b30bde98a78405f2fd248e6f9?source=rss" target="_blank" rel="noopener">大分県立芸文短大、5年間で4人が日展特選受賞　指導の白石講師「学生たちの伴走者でありたい」(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 10:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/73da765b1377372f4a35bd75abb618e4fdf7eb0c?source=rss" target="_blank" rel="noopener">【独自】大分県内にプロバスケットボールBリーグ参入目指す新クラブ設立へ　東京の企業、年度内に運営会社立ち上げの意向(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 07:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d4fa4762a8c09ac8513f47e2ee07c2b9dae895ec?source=rss" target="_blank" rel="noopener">豊後高田市香々地に認知症交流拠点「オレンジカフェ」　市内2カ所目、住民主体でイベントなど企画(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 10:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c4192517425c6d5a7b6f0296ca3d67cbf484199d?source=rss" target="_blank" rel="noopener">「佐賀関大火被災者に正月気分を」公民館に門松設置　国東市の保存会が飾り付け(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 10:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/584c001b84f71319928ff1364f75dcf9edd5c1e7?source=rss" target="_blank" rel="noopener">豊後大野市の県央飛行場で「空飛ぶクルマ」デモフライト　児童が見学、体験乗車も(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 10:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bff193301e6293d97f2e3401d2fcba83f9536bcb?source=rss" target="_blank" rel="noopener">柳ケ浦高の伊藤と村上、WEリーグ挑戦へ決意　内定会見「夢与える」「チームに貢献」(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 10:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/af996bad330b214561bc334b3a5df601770eeaee?source=rss" target="_blank" rel="noopener">「犯罪を駆逐せよ！」日田署が「進撃」ステッカー配布　園児も決めポーズで交通安全誓う(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 10:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4efc355a37daff94ef995eb3ea7df0593274e102?source=rss" target="_blank" rel="noopener">竹田市の工房で「姫だるま」製作が最盛期　家庭円満や商売繁盛の願い込め(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 10:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/feecd7f8ab422cf6bc319497bb256a3f8340c36d?source=rss" target="_blank" rel="noopener">別府市で「おさるのジョージ展」　物語の世界観を再現、13日まで(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 10:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/39c027204a721d57bb95594fe9171319a0291f1f?source=rss" target="_blank" rel="noopener">日田市で「おおいたの学問・教育」企画展　咸宜園から各地に広がった学びのつながりにも注目(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 10:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/47b3d14fd642421d6eb49425c4ffba423eb55f21?source=rss" target="_blank" rel="noopener">大分県立高の遠隔教育、全国知事会の最優秀政策賞に　地域の生徒への授業「先進的」(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 10:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0770f4fe78acd93125015ed8636fe4a77c0079e0?source=rss" target="_blank" rel="noopener">「うみたまご」が愛知から雄のセイウチ1頭借り受け　巨体の雄移動は国内初、ペアリングで繁殖目指す(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 10:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c203bcf26b8113d95acba6ac320f525061f8d885?source=rss" target="_blank" rel="noopener">「日田祇園を身近に感じて」ホテルに山鉾展示　高さ10メートル、市内では最古(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 10:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4585a97e7ae927a3e27884f37b035aa16a385df8?source=rss" target="_blank" rel="noopener">【歳末をゆく2026】巨大破魔矢と熊手、大分県護国神社に登場　縁起物「穏やかな新年に」(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 10:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2affb37f148a9e28a8d1afa94cba49afa523bd2d?source=rss" target="_blank" rel="noopener">郷土独自の文化や発展の歩みを紹介、大分市歴史資料館で企画展　成り立ちや名所…絵図などでたどる(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-06 11:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b9aa204e446989e9ad0e6b6d3f35457263f7d06d?source=rss" target="_blank" rel="noopener">「リサイクル推進を」大分市祝祭の広場でグリーンアップデイ開催　廃油や古着の活用、来場者にアピール(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-06 10:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/794043678dc68f82db6df3b939cc043b06611005?source=rss" target="_blank" rel="noopener">JR大分駅でドローンフェスティバル開催、家族連れらが操縦体験　災害想定の物流用も展示(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-06 09:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a95706a5b9587452f0d386d3be86d6941bef292d?source=rss" target="_blank" rel="noopener">築115年のJR日豊線西大分駅の木造駅舎、本年度中に取り壊しへ　耐震性の維持困難、地元からは惜しむ声(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/372e45b465d055dbbe2c0f0fdcfd48b3113fded3?source=rss" target="_blank" rel="noopener">津久見市の兵殖、養殖ブリの新プレミアムブランド「極」を披露　大きさや脂のり…独自基準で厳選(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 10:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/60036105ead0c083f7904bed0634c2669b8eceb6?source=rss" target="_blank" rel="noopener">みこし担いだ男衆が勇壮に川渡り、豊後高田市で「裸祭り」始まる(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 09:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c0d7c71acf2af148a2f2b5b6d3e67da14f3cb2af?source=rss" target="_blank" rel="noopener">佐賀関の復興応援！トリニータ戦で地元の子どもらが魅力発信　カードや缶バッジ販売、ワークショップ…(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 10:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f5a8106f6c82093d087a3620146e4951a7b40fb5?source=rss" target="_blank" rel="noopener">高齢者の移動支援「あまべスマイルバス」に新車両　臼杵市海辺地区、補助と住民の募金活用し購入(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 10:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f863294e4e033c3bbe9dcefecbe5f714f0047af1?source=rss" target="_blank" rel="noopener">中津市歴史博物館で「渡辺雲僲」作品展　日本画や工芸、陶器…50点ずらり(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 10:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/89f7bb6d69e149c55ce225bf71fecfae01ff7217?source=rss" target="_blank" rel="noopener">豊後高田市で4日から「裸祭り」　にぎわい復活へ、音楽などのイベントを初開催(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 10:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cdf16d7818421176f8c55575f673284c4049d645?source=rss" target="_blank" rel="noopener">大分市の保険代理店内に「まちのひみつ基地」開設　小4～6年対象「安全に放課後を過ごせる場を」(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 10:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c3e61c1de65f836d93b9034718db34d8bdf57f82?source=rss" target="_blank" rel="noopener">「アップサイクル巾着袋」佐伯豊南高商業部が5日に試験販売　古着を活用、地元企業と連携し製作(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 10:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8a455e96fd50f6ff60007bc524f466ab483cbfb3?source=rss" target="_blank" rel="noopener">【問う 危険運転罪の現場から】栃木の時速160キロ超右直死亡事故で妨害運転認定、大分と割れた判断　宇都宮地裁「ブレーキ踏ませる意図」(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 07:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/63490b67df1b103fd0f40b84cf260f5d969590f1?source=rss" target="_blank" rel="noopener">大分市のガレリア竹町商店街西口エリアにスタジオ「竹西ステーション」オープン　地域の魅力を伝えるオリジナル番組制作しネット配信(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 10:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c6e5a765e2d8c651ef284a17f720cfb9ee48fc09?source=rss" target="_blank" rel="noopener">ベリーツなどの大分県産イチゴ、旬入り宣言　色づき良く高糖度「サイズは大きめ」(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 10:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4cec6d1624e0011ff5e1d4067d56abacad064783?source=rss" target="_blank" rel="noopener">奥耶馬渓の山々眺めながらスイスイ　中津市「コアやまくに」スケートリンクにぎわう(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 10:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f6478feb4ec9830da279e1d6bb526976c9709d27?source=rss" target="_blank" rel="noopener">巨人入団の大分商業高・平田投手が玖珠町役場を訪問　「2年目は1軍で投げたい」と決意表明(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 10:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/13567ff519e5c7fe0831d3f205d6495663d91f7a?source=rss" target="_blank" rel="noopener">想夫恋が「進撃」と初コラボで「立体機動焼きそば」　作者ゆかりの日田大山店などで販売(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 10:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6c0905a206e2d554bcb06d6cd561c19a6e843d0b?source=rss" target="_blank" rel="noopener">八田與一容疑者の整形想定、大分県警が新動画公開　別府市のひき逃げ殺傷事件(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 14:48</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ecbde7349b77e591707eaeb1c374610ad4acb4a4?source=rss" target="_blank" rel="noopener">九重町の「くらしのサポートセンター東」全国表彰　過疎地域の困り事、障害者も手伝う(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 11:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/aab8045c1d0704077ce72f168846beff08c22cd8?source=rss" target="_blank" rel="noopener">五輪金メダリスト角田夏実さん、得意のともえ投げを伝授　大分市で子どもたち対象に柔道教室(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 10:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0f1e5723bc15b828b9450feea3d403d688851eb6?source=rss" target="_blank" rel="noopener">Vチューバー白銀ノエル、大分県の冬の魅力発信開始　第1弾はグルメ、絶景や温泉の続編も(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 10:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/136e350a30454f9b9d0aec117d487734b9595983?source=rss" target="_blank" rel="noopener">食品産業もったいない大賞、大分市のログスタイルに審査委員長賞　未利用ニラの茎を調味料に商品化(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 11:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/47f07f50917aa86bb4d4fd2af559b2fa4599477b?source=rss" target="_blank" rel="noopener">ジャパンウイメンズSAKEアワード、佐伯市の大地酒造が2度目金賞　看板銘柄「花笑み」をワイン風に(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 10:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/38e4f6f677cb0453c882bf75a304b839fec01b4d?source=rss" target="_blank" rel="noopener">「大分と熊本がより近く」阿蘇市の中九州道・滝室坂道路が開通　急坂ルート回避し往来スムーズに(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 09:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b0d301cf2323d07e1099adc686c0906b72e7d1b8?source=rss" target="_blank" rel="noopener">臼杵市出身の白根さん、国宝古園石仏前で結婚式　ドイツ人の新郎と、大日如来像に幸せ願う(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/45e0fc09d42cf8d6e39f1bd748b81a6f9e144a63?source=rss" target="_blank" rel="noopener">旧岡藩校設置から300年、竹田市で記念展　田能村竹田ら輩出、教科書や理念など紹介(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 10:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a802483019615afc7e1996cc1c74f95d287a40d1?source=rss" target="_blank" rel="noopener">「日本の未来をつくる若者10人」に中津市の江渕さん　ジビエ加工販売で過疎高齢化進む地域に活力(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 10:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/873570dc53e72f650b2ff3ba11d9bbe6510c601f?source=rss" target="_blank" rel="noopener">大分県内の25年度いじめ認知件数急増、1万2400件で最多に　ネットなど初期段階も把握(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 10:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/df4dcc72368c3771ed720d4cb99b81e68898e6a4?source=rss" target="_blank" rel="noopener">空条承太郎の声優・小野大輔さんが音声ガイド　臼杵市でデジタルスタンプラリー　観光地にまつわるクイズや写真撮影に挑戦(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 10:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b8617b771b344abd7e9cbbc8ea687910f3667f1b?source=rss" target="_blank" rel="noopener">大分道全線開通から30年、物流や人流の大動脈に　経済効果1.9兆円、災害時は代替路も(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 11:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2ad69bfadd607f21a36a7d137aea6105c7ee6d97?source=rss" target="_blank" rel="noopener">佐伯市で1日から「寒ブリまつり」　飲食店や宿泊施設など18店が参加(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 10:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/818b3b7d6adddb9b649d8a8f6c780a8293b2d3af?source=rss" target="_blank" rel="noopener">大分県内のインフルエンザ、注意報基準上回る　10月以来「基本的な対策を」(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 10:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6b4939dbb295a4c24f6695c6b110934ee855c4c8?source=rss" target="_blank" rel="noopener">別府のトンカツ「にしもと」28日で閉店　良心的値段で半世紀、80代夫婦「やり切った」(大分合同新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 10:50</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

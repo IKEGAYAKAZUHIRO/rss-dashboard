@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-12 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">西日本新聞</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/nishinp/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ed8037a7d6fd839efba5225cdb537545bd9e5e04?source=rss" target="_blank" rel="noopener">DAISOに置かれた『無料配布』新聞紙 ⇒ 手に取ろうとすると…〝さりげない心遣い〟に「神店員さん？」「やさしい世界やなぁ」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 23:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ac738904652855db239efa3ac6e8822ab8e1e6ba?source=rss" target="_blank" rel="noopener">「間違いなく人生で一番美味しかった料理」 家族の愛情あふれる〝まさかの一品〟に「涙が止まらなかった」「素敵な娘さん」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 23:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e601392abcd3fb15344370cffc7321aa187f58ac?source=rss" target="_blank" rel="noopener">「何この怖いサンタは！？」娘が毎年悲鳴を上げる〝不気味すぎる〟姿　昭和世代は懐かしいという声も続々「あったー！」「子どもの時怖かった」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 23:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/94266f192f6fa506f02dbe3d9aad6e56246a7d44?source=rss" target="_blank" rel="noopener">モンゴルでは〝犬のエサ？〟日本では『高級食材』⇒ 見てみると…意外な食文化の違いに驚き「マジかよ、みたいな反応される」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 23:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ed201e0ee85f14d9b5e0a770b41265a6c7c16b39?source=rss" target="_blank" rel="noopener">「アメリカ人みたいなメシ作りました」〝豪快すぎる〟一皿に反響続々「米2合いける！」「ビールで流し込みたい！」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 23:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bc2a2d1f99e1e4c773e8b3709834ed4e2c103f14?source=rss" target="_blank" rel="noopener">「これは可哀想…」側溝脇に落ちていた 観賞用・外来生物 ⇒ 思わず二度見〝異形の姿〟に反響続々「安価で売られている一方」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 23:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5aae81f8ff3ee982ea14101c5f9751b4dedb4726?source=rss" target="_blank" rel="noopener">「こんな色でびっくりした…」祖父からもらった柿 ⇒ かじってみると……〝驚きの断面〟に「最高に美味いやつ」「食べてみたいー」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 23:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/98ee5f7326aa1a4d5440c677a3397ddcb356ef93?source=rss" target="_blank" rel="noopener">「アラフォーには重すぎ…」〝700キロ？のダンベル〟⇒ よく見ると…まさかの姿 筋トレの甘禁解禁日に「悔いはありません」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 23:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8832375a4d0ee2a513e09cc324cbdc4ad3aa7d5c?source=rss" target="_blank" rel="noopener">「いやさすがにアカン笑」学校に渡す〝封筒のイラスト〟にツッコミ殺到　現役教員からは「アリです」と意外な反応(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 23:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9ee67aacc9e339001ac798b184fcfa4f76675f9c?source=rss" target="_blank" rel="noopener">亡き夫の〝いつか残したメモ〟が突然ひらり… 書かれていた まさかの言葉に「お守りとしてそばに」「最高のラブレター」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 23:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bfa9959f41ba9625bd5e0d6e008630ba452f6d76?source=rss" target="_blank" rel="noopener">【独自】麻生コンクリート工業、「在庫処理」目的で不正生コン製造か　関係者証言(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 21:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/84ae0579a497f047e31abf01249e559d6b0f9689?source=rss" target="_blank" rel="noopener">博多弁にラーメン…福岡空港の「消しゴムはんこ」人気　案内所職員が手作り、訪日客月1000人利用(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 20:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1667bdcc80842610ff423f97083611cc2287fcf1?source=rss" target="_blank" rel="noopener">“令和の米騒動”支えた台湾の「蓬莱米」…開発に貢献した技師は福岡出身　命名から100年、台北で特別展(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 16:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a087903454c5f4dca8e223b8f817b055e58232b2?source=rss" target="_blank" rel="noopener">“武者修行”で気付いた「売り手の仕事」　営む酒店は観光スポットに…自称“非公認観光大使”の野望(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 16:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8b3de107bc30cf501d38ef48b29fc3fa25e41e9c?source=rss" target="_blank" rel="noopener">佐賀市で「金曜ロードショーとジブリ展」絵コンテ展示、フォトスポットも　2027年2月14日まで開催(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 16:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a2e942379685d72bad2103bf3cb42bdaf4f861f4?source=rss" target="_blank" rel="noopener">広がる高齢者への買い物支援…医療機関、葬儀社など参入　「魅力の一つ」協力事業者にうれしい効果(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 16:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a438201acd4553a7fa2a0ee2b8ea2eb5fb2c9094?source=rss" target="_blank" rel="noopener">福岡市・天神がキスマイの”聖地”に　クリスマスイベントの天神中央公園、記念ツリーに全国からファン(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 12:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/707b4e52b38ded673eae95ea3aa675924fbb3f45?source=rss" target="_blank" rel="noopener">森保一氏が地元・長崎の返礼品エピソード紹介、サッカーにちなみ11項目　ふるさと納税特設サイトで“起用”(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 12:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/493db5708d66024cf338ebfe327ec45a49cd6ba1?source=rss" target="_blank" rel="noopener">進学者の85％が県外流出する佐賀県、県立大は受け皿になるのか　需要に疑問の声…地場企業からは期待(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 12:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/16cf1e61bc727944c1358a751e70f75a624af9bf?source=rss" target="_blank" rel="noopener">兵役「完全拒否」の韓国人男性に懲役1年6月　ソウル地裁判決、法廷で拘束(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 12:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2380de0afdae7fa31a05fcb2798f9cf541179d12?source=rss" target="_blank" rel="noopener">長崎・大村市の30代女性が投資詐欺で500万円相当の被害(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 09:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/150ad8995cb77b56c7acf55764542ed12de4d43a?source=rss" target="_blank" rel="noopener">佐賀市の男性が「お兄ちゃん」と呼ばれ1406万円詐欺被害　「外国育ちの日本人女性」に暗号資産を7回送付(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 09:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/aaafd04642324ddfe14ebd81b909b06085039320?source=rss" target="_blank" rel="noopener">【社説】ICCの危機　加盟国は結束して打開を(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 09:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3d4847a0d474482c1f421f40a44ee49e56175953?source=rss" target="_blank" rel="noopener">「近鉄電車の吊り革がかわいい笑」出張中に見つけた謎の飾り ⇒ 投稿すると〝えっ！？〟車両の正体にも意外な指摘が(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 23:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/78c212bbb19e5df7d26f395301af16905cd31b21?source=rss" target="_blank" rel="noopener">「助けてどなたか！」祖母から譲り受けた『醤油差し』の蓋が抜けない！⇒ 見てみると…経験者からアドバイス続々「回して上に引っ張ります」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 23:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2711cba42b6a6bc0a1b72a5a3f19fc50fd903e9f?source=rss" target="_blank" rel="noopener">「そんな震えて泣かなくても…」旅行中の電車で見つけた『注意書き』 ⇒ ゆるすぎるキャラに「可愛い」「この看板が見たくて」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 23:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3b8edaaf623b1476c5108890594a49e88fe631de?source=rss" target="_blank" rel="noopener">「切れますって…蔵王恐るべし…」温泉で見つけた謎の注意書き ⇒ 思わず二度見した看板、経験者からは衝撃の体験談も(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 23:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7f930cc12506406acbe6611a0bced3cf26e09b47?source=rss" target="_blank" rel="noopener">メルカリで『357円』の宝石 ⇒ 鑑別に出してみた結果…〝驚きの価格〟判明した正体に「お目が高い！」「バンザーイ」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 23:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a51e6e3d56426cbf5fafc34f6665ba9179ca809e?source=rss" target="_blank" rel="noopener">ホームに並ぶ『国鉄色』の気動車、そして今はない光景……〝昔の駅〟写真に反響「あの頃の風景」「貴重な画像ですねー」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 23:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0ea254b8b136632a4a753dfa8bdba3781f2a5dd7?source=rss" target="_blank" rel="noopener">赤ちゃん「ないー！」大好きな『ボーロ』を探すも… ⇒〝灯台下暗し〟可愛らしい姿に「もう少しでお口に届くのに～」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 23:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/616e3ca15310bccbc5d780084760f87ad3cfdaae?source=rss" target="_blank" rel="noopener">「捨てたらあかんで」30年前のおもちゃを片付け中に発見 ⇒ 懐かしの〝ガン消し〟が大量に…思わぬ価値を指摘する声が続々(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 23:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/72529f15442d37d81fb1cae2e314724c00d0d1e0?source=rss" target="_blank" rel="noopener">配送ドライバーの〝過酷な実態〟⇒ ブラックフライデー 壮絶な光景 に「新手の拷問」「本当にお疲れ様です」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 23:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e08224213d88ebb6f8ccbaff855eb6f61751cce9?source=rss" target="_blank" rel="noopener">「先に入ったもの勝ち」外猫たちに大人気の手作り寝床 ⇒ 発泡スチロールの箱をのぞくと、すっぽり収まった姿が(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 23:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/18ef6e573ab1e5172246efdadb25db804a81000d?source=rss" target="_blank" rel="noopener">「迷惑している」「俺に辞めろと言うのか」　公費ハワイゴルフ問題、福岡自民県議団で若手とベテランが言い争いに(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 17:34</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8627cee1d54737cf31f4e6f16754a7d616c3f7b5?source=rss" target="_blank" rel="noopener">看護師で激務だった妻…突然脳梗塞に　懸命に支えた夫、思い起こした中小企業社長の言葉(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 14:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/096a04a2fe25c388b511e1d9c7186b7aba3d1b65?source=rss" target="_blank" rel="noopener">「深くは検討していない」非核三原則の例外明記、不足する議論　有識者会議メンバーの証言(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 14:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bce777a648d2f6b4d0a230df44cc83f053d97604?source=rss" target="_blank" rel="noopener">「今が見頃です」冬にあえてのブーゲンビリア、1000本40種　フラダンスショーも開催(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 14:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d35a15c6864c82d1a3a365a1bcdd9cc6667d6fc5?source=rss" target="_blank" rel="noopener">韓国人の“マンジャロ遠征”、中国にシフト加速　日本の供給制限で「勉強し直さなくちゃ（泣）」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 14:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a1894cdaa3205458697c2f0775b036cca04487d1?source=rss" target="_blank" rel="noopener">覚醒剤譲渡疑いで久留米市の道仁会系組員を逮捕　佐賀県警(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 09:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a42b632e24b8a494749fca741b9c6eedf094389c?source=rss" target="_blank" rel="noopener">【社説】文科相の進退　首相は速やかに更迭せよ(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 09:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ed3e05d7cbf634773e51beca75e172142d0ce173?source=rss" target="_blank" rel="noopener">JALから突然届いた謎の荷物 ⇒ 開けてみると…『VIVANT』ファンにはたまらない〝限定グッズ〟に「めっちゃ欲しい」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 23:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5586037d02181da0d6c6a6651920dbd0e5170746?source=rss" target="_blank" rel="noopener">「ゴミ出せないじゃないかー」ペットボトルのキャップを外したのに ⇒〝収集不可〟に困惑「ややこしいですよね…」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 23:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5ad13c4c907fe30008e4fabbc72c074ab040958e?source=rss" target="_blank" rel="noopener">「かわいそう…」生後4カ月の頭に異変、かきむしる姿に母も不安 ⇒ 写真を見てみると…意見様々「病院で診てもらって」など体験談も(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 23:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3e0a1151f34f7a6f62c9cc9116ccb5c65a3caf4e?source=rss" target="_blank" rel="noopener">「ママ、何してるのー？」ドキッ!!内緒でお菓子を食べてた母 ⇒ 〝まさかの場所〟に隠し…ユニークな発想に「真似します」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 23:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c6694e3bac712215137f49b398a17165f54939eb?source=rss" target="_blank" rel="noopener">節くれ立った〝伝説の鬼の手〟に驚き ⇒ その正体は…「妥協なく、ただひたむきに」仕事にとりくんだ職人の生きざまが話題に(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 23:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bfd102d9ab6cbe6cdc74cee066614f6445731c85?source=rss" target="_blank" rel="noopener">「自販機…やり手だな」お釣り900円、約10秒ジャラジャラ⇒ 出てきた〝まさかの状態〟「刻んできましたね、、、」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 23:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a5bac58fe49ab433895fe4ca9fe17ed20c4eda8c?source=rss" target="_blank" rel="noopener">「え、あれなに…？」高速道路を走る巨大な黄色い物体 ⇒ 正面を見ると…正体は福岡の名物カー フォルムに「お尻も可愛いね」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 23:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/adb6b2d003388690a92ec0c7dcfa3d8316f17a27?source=rss" target="_blank" rel="noopener">「よお人間、邪魔するぜ」車に戻ると〝ミニフィギュア？〟⇒ 近づいてみると…まさかの本物「ソーラーで動くタイプ？」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 23:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/21db87eac597af114ce078a747892f214c4ccb14?source=rss" target="_blank" rel="noopener">「これを捨てる…だと!?」日本では貴重な魚の部位、オランダではほぼ使われず… ⇒ 料理人が格安で活用「お宝の山」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 23:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/aa794b3297fc4505437882afaa5f63dcfbba3a0f?source=rss" target="_blank" rel="noopener">「うわーこれすごいですね！きれい！」朝、ストーブに火をつけると ⇒〝虹色の光〟に包まれる光景「観てるだけで癒されますッ」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 23:00</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

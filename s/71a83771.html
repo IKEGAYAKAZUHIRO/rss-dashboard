@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-12 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">テレ東プラス</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/tvtplus/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a93f019ca2b82465d445c356d734d4026477f119?source=rss" target="_blank" rel="noopener">清水ミチコ、ライブを救った意外な助っ人「絶対に無理だと思った」難題を解決(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 12:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d15c353197becec720cb602519c0805a238b9270?source=rss" target="_blank" rel="noopener">乃木坂46 岡本姫奈1st写真集【先行カット第2弾】を公開！！(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 17:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/67936878021973a47daf5c47e0ae00ce0f53d50b?source=rss" target="_blank" rel="noopener">鈴木保奈美「時を重ねていくことは尊くて面白い」贈賞式で語った【大人の生き方】(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 18:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6c450450927debb43e024da35cc6d1d107a814a4?source=rss" target="_blank" rel="noopener">柔道少年が高校の卒業式に“ミニスカ”で出席…令和のニューハーフ芸人・ぼあき。知られざる半生(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 12:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/95b37e81174cfb2cfcaacf059d099ffcfa2d421e?source=rss" target="_blank" rel="noopener">純烈・酒井一圭、自身の【今後20年】を予測「60まで働き、そこから10年は…」「紅白」W出場の裏で明かした本音(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 12:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/66bfb29a6c35ea151f03d73f49669d89cc80c564?source=rss" target="_blank" rel="noopener">【カスハラ現場、最前線】客の衝撃行動……対策義務化でどう変わる？(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6e063eb680ef4aba2da48a6e8c169698817f5da4?source=rss" target="_blank" rel="noopener">小池栄子が明かす村上龍…「戦場のような現場だった」(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 12:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/af35aaede1d63cfac58434c92f9c268f3a5c3765?source=rss" target="_blank" rel="noopener">てぃ先生が【指示待ちパパ】を卒業する“最初の1歩”を伝授「ママが笑顔なら100点！」(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 12:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/79a25b8e3dc8a72424241e451eb13291c152d134?source=rss" target="_blank" rel="noopener">「日本文化の神髄」善光寺【宿坊】が外国人に選ばれる理由(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 11:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d1064debbe73a9a5e9ba6b1894b6fceca49fdf0b?source=rss" target="_blank" rel="noopener">中村雅俊「この2人は…なんとなく感じてた」榊原郁恵＆故・渡辺徹さんとの秘話語る(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 18:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/36f806522059920a03693f6156a161851002120b?source=rss" target="_blank" rel="noopener">【やさしすぎて断れない人】が実践すべき“心の守り方”――大切な時間を奪われないための「会話術」(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 12:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c168de8d300322e4cf56422021cf2dde7882869a?source=rss" target="_blank" rel="noopener">働く条件は「60歳以上」本店閉鎖から全国100店舗以上に拡大へ…大手が注目する【シニア食堂】の正体(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 11:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/56c383a0a4bbabdae07d7c94e1954f527330ae45?source=rss" target="_blank" rel="noopener">≪発酵料理レシピ≫にんにく塩麴「から揚げ」＆塩麴ドレッシングの「お刺身サラダ」(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-11-14 12:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/12f0b9ac5dd2b5dbe43a41ff29499e96b0a32c09?source=rss" target="_blank" rel="noopener">【独占】「ニデック」の誤算――水増し累計約1600億円「十の証言」(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-11-14 11:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/014517e748bc7bb117f8c3fe6f9d1d7c5111d1f8?source=rss" target="_blank" rel="noopener">ミュージシャン・吉井和哉「声が出なくなる夢をよく見る」同世代俳優・沢村一樹と対談(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-11-07 12:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e6ad30a4a1f1bd6c2de3b0018aec695bc8e47a39?source=rss" target="_blank" rel="noopener">世界が注目！日本のAIユニコーン「Mujin」物流センター省人化へ(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-11-07 11:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7e7ca60209a4d193ba016a6133ea6a784426d65b?source=rss" target="_blank" rel="noopener">純烈・酒井一圭 “崖っぷち半生”を自筆で『自供♨』！「体は純烈、頭はモナキ…」激動の人生＆秘められた素顔(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-11-04 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e4f5d4de63285289ca33add3fe9330c13e1d9188?source=rss" target="_blank" rel="noopener">【「男はつらいよ」撮影秘話】美保純が明かす渥美清の言葉―コンプレックス救った“寅さんの教え”(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-11-02 12:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7be1d40f54b98b4c8ae1ebd3bdec92b3fa6a5881?source=rss" target="_blank" rel="noopener">自分にとっての“兄貴”的な存在は？柳楽優弥×萩原利久×JUNON（BE:FIRST）(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-11-01 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/197a2cee51e3dd639c148c9063ae153a7ab32ea0?source=rss" target="_blank" rel="noopener">日米525億円調達「オイシイファーム」が描く【“新農業”100兆円産業】の野望(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-10-31 11:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a6cf8b34ce0fee3ffec9c5e315fc73ca4896a6c9?source=rss" target="_blank" rel="noopener">『カンブリア宮殿』リニューアルの手応え――大物経営者にも、過去の不祥事にも斬り込む【新MCのすごみ】(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-10-30 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/136c39ff15374cc1e11f01babfcd8c10a06acc5f?source=rss" target="_blank" rel="noopener">「一瞬で惹かれた」松重豊が語る、俳優“のん”の魅力(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-10-24 12:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/85b438c36eeaf0a4dde5d83ae64d0508bedc6c98?source=rss" target="_blank" rel="noopener">【軍艦島】崩れゆく建造物…島全体の補修に1000億円!？文化財を守る人々の葛藤(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-10-24 11:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5713a4a70190a4e564b76af9e6ff09df925441ca?source=rss" target="_blank" rel="noopener">SNSで話題の“問い詰め妻”問題！真木よう子「謝ってほしいんじゃない」(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-10-23 12:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f52aab1aa910e9b7b1278d8314215e07fa3989ba?source=rss" target="_blank" rel="noopener">KEY TO LIT猪狩蒼弥「公式アカウントを持ったら才能を発揮する（笑）」スマホ事情とバラエティ観を明かす(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-10-22 12:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ed5cd793d4dd725827c6328427592f57a1fe3d18?source=rss" target="_blank" rel="noopener">『山内惠介特別公演』公演決定！「9年ぶりにまた立たせていただけるとは夢のよう」【コメントあり】(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-10-21 18:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/191dac599abfeb84c8cffbfcb44d3f61b6c3080d?source=rss" target="_blank" rel="noopener">＜ステルス悪口＞に要注意！「褒めているようで、実は…？」隠された心理を専門家が解説(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-10-20 12:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5b014932e8c2fc361cc2be202f00aac6402f19d0?source=rss" target="_blank" rel="noopener">新米が2600円台…【コメ余り】価格急落に振り回される農家の悲鳴(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-10-17 11:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5fc6a9fa17f6556da9888ab7fc0352cf29d517fe?source=rss" target="_blank" rel="noopener">【更年期離婚の罠】「一人になりたい」は夫婦破綻のサインではない？専門家が明かす“決断前の見極めポイント”(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-10-15 12:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8720313c49c4cc5568874d5ea3498fec9f667337?source=rss" target="_blank" rel="noopener">【KARA】ハン・スンヨン、10年ぶり写真集発売へ！“ありのままの素顔”と“輝くアーティスト姿”を凝縮【コメントあり】(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-10-14 16:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2bb9b60eda72e749826523394a76f2b24f463a0a?source=rss" target="_blank" rel="noopener">【独占動画】与田祐希＆野村周平が“溺愛”しているもの(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-10-14 11:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9c575a69c4e8f37113767b12a3be0e469860981e?source=rss" target="_blank" rel="noopener">妻を引退！？朝日奈央「照れて中途半端に終ったら許さない」バラエティ恩師の存在(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-10-13 20:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e11f9add026f90bc76e4b48bbcf711a21abcf16f?source=rss" target="_blank" rel="noopener">【60代転職市場の実態】自分らしいシニアライフを送る“4つのL”とは？(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-10-13 12:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6b35c778fcf929a3bef26d551b27fd32551772ee?source=rss" target="_blank" rel="noopener">「職人でありたい―」北村有起哉 “自然体の美学”と亡き父・北村和夫への敬意(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-10-13 12:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/86ca73f5a20311e24946c87a02460b74c6a78a56?source=rss" target="_blank" rel="noopener">【あの主人公はいま】「南国酒家」「越後雪室屋」食材を“進化”させる挑戦(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-10-10 11:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0fdbaee7b5220a7493462017f8e2ef671a178a63?source=rss" target="_blank" rel="noopener">柳楽優弥「元々は歌って踊りたかった」(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-10-07 22:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bffb0d99ed1b58f5f976c8fefa80d993dd4eb52f?source=rss" target="_blank" rel="noopener">岸明日香「デジタル限定写真集」配信決定！水着姿で弾けるボディを披露(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-10-06 12:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e9f4c4492f1e54c75b5b192cfc89241f15f1ea6a?source=rss" target="_blank" rel="noopener">老朽化する橋やトンネルを守る「スケルトン工法」「人型ロボ」も参戦！？…インフラ補修最前線(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-10-03 12:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4731100b9d9e6214944f9dbde5807de7b8a46003?source=rss" target="_blank" rel="noopener">音響監督・高橋剛さんが語る【吹き替え作品】の舞台裏(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-10-02 12:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c345dac399d766e1578740053cd9aa17a0badeb6?source=rss" target="_blank" rel="noopener">【全日本プロレス】安齊勇馬の素顔「重圧があったからこそ、強い自分になれた」(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-09-29 12:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0e8a0fac9a13374c4482af081747a12b6cb59a70?source=rss" target="_blank" rel="noopener">「僕を抜いても全然いい」“超食い筋肉マン”Ryu、後輩に惜しみなくアドバイスする理由(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-09-28 12:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/079d3f6a621ef1d61d0f69cdea3217039b07566f?source=rss" target="_blank" rel="noopener">＜金庫開錠＞の舞台裏！“無敵の鍵職人”玉置恭一のポリシー「壊して開けるなら誰でもできる」(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-09-26 12:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cbd967d90b77d75e22b141907bf3af2c427cf932?source=rss" target="_blank" rel="noopener">【串カツ田中】が物価高に逆行する“限界値下げ”とリブランディングに挑む理由(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-09-26 11:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4d6c08a1f0a5acb40d4baaea1e894162af8a7197?source=rss" target="_blank" rel="noopener">【武田久美子】「ハイティーン・ブギ」秘話…アイドル時代の過酷な営業明かす(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-09-25 12:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5172e0ca08bb8fedaf4efc82c45b6657c4938727?source=rss" target="_blank" rel="noopener">【安齊勇馬】1st写真集は100点「朝起きて『カッコいいな、俺！』(笑)」撮影秘話＆地元愛を熱弁(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-09-21 18:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c3caa1fd26ea90ad925d208c2553e0a0586ccc38?source=rss" target="_blank" rel="noopener">【とくし丸】買い物弱者を救う移動販売の舞台裏…1日18万円売り上げる“凄腕ドライバー”に密着(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-09-19 11:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/af37e2e6a2b76101244617c0bd0d80c2aaa79bde?source=rss" target="_blank" rel="noopener">【60代の就活】セカンドキャリアを成功に導く＆面接の秘訣をキャリアコンサルタントが解説(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-09-18 12:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4dc71a3a3694d7af2284cba888cd5c2725f44d72?source=rss" target="_blank" rel="noopener">桜井日奈子「何気ない私の1日が詰め込まれています」20代最後のカレンダーが発売！(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-09-18 07:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a8e7c8c1f8c931617f0d8584073e492cb4c5d039?source=rss" target="_blank" rel="noopener">【武田久美子】「サンゴショット」の衝撃！医学生の娘を育て上げた“ノータッチ”教育論(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-09-13 12:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/53f061405650ae19b13b5eb7c455da8801761488?source=rss" target="_blank" rel="noopener">【1万店割れ】町から消える書店…起死回生を狙う「丸善ジュンク堂書店」の超進化(テレ東プラス)</a>
+        <div class="app-muted text-xs mt-1">2026-09-12 12:11</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

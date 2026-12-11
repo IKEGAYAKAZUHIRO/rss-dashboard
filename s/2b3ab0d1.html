@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-12 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">宮古毎日新聞</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/miyako/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0d966c682e435d854e7632495285f2250cddd69c?source=rss" target="_blank" rel="noopener">宮古島市職員相次ぎ逮捕・送検　嘉数市長、市議会で陳謝「痛恨の極み」(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 10:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/eb8083b8e446f223c4a2252fa5c2cbd96ffafb7e?source=rss" target="_blank" rel="noopener">水上バイク条例見直しへ　パイナガマ周辺の安全確保で市　宮古島市議会一般質問答弁で市長表明(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 16:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c34b9868315f893b40a487157e7252cf65e92b7e?source=rss" target="_blank" rel="noopener">安全・安心な年末年始へ　宮古島警察署で総合警戒出発式(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 09:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/16dbd9cc0d66acac82d27e85ac9b7d8577f89127?source=rss" target="_blank" rel="noopener">基金枯渇なら一般財源充当　うえのドイツ文化村 「２年以内に売却か賃貸」　宮古島市議会総務財政委(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 09:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9ea6532ee1e63f2a1c9e73aa622063f533cda7e0?source=rss" target="_blank" rel="noopener">留学生が母国料理再現　宝塚医療大で「フードフェス」(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 10:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c339e41723334a01143b6808d6b6540dedab6cef?source=rss" target="_blank" rel="noopener">多良間島に初の小型焼却炉　廃棄物の島外輸送コスト削減へ(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-06 10:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/eabd15d073e940af85fde538099e673613dce1a1?source=rss" target="_blank" rel="noopener">ラジオ中継局を強靭化／宮古島市、災害時の情報伝達に期待／市議会総務財政委(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 10:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9e3cf05eb46062cccdc6c6fa66e7bf494605eee4?source=rss" target="_blank" rel="noopener">「子供たちのため役立てて」　市に島外縁故者が10億円寄付　基金設置で中長期活用へ　市議会12月定例会質疑で当局説明(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 10:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f2d21a913eddf95961fbadab46d744e48c635f2d?source=rss" target="_blank" rel="noopener">観光は「戦略産業」　村田さん（観光庁参与）　持続可能な観光地経営で特別講演(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 10:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e78acf6cb9320b14c8583e12ae7a2ea6fb031a20?source=rss" target="_blank" rel="noopener">安全安心な年末年始へ　宮古島署と地区防犯協　平良交番で防犯イルミ点灯式(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 09:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/63644cc2adf8ed1b5f311adff9ac98f022f3b927?source=rss" target="_blank" rel="noopener">滑走路を笑顔でウオーク　下地島空港で「空の日」イベント(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 09:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1c8b252284edf8b4d388375f59172c4cbceb37ec?source=rss" target="_blank" rel="noopener">水しぶき上げ海上疾走　ジェットスキー耐久レース開幕　与那覇前浜(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 15:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8a0de9bc1a3e4a3623f2c870c61083d651b09279?source=rss" target="_blank" rel="noopener">宮古観光の魅力を発信　商談会ｉｎ宮古島　県内外から48社参加(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 10:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/48ee212b9a37075304bc3a1d207baf624fb2f3cf?source=rss" target="_blank" rel="noopener">「市民が集う施設に」　旧平良庁舎利活用事業　北斗不動産グループが視察会(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 10:37</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1aba50596f32103fceb48e3d63b03e0d042b15e3?source=rss" target="_blank" rel="noopener">宮國さんら国税事務所長賞　税を考える集い　作文、絵はがきの入賞者表彰(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 10:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/40c7481e30d15fe33e3d5e4732c2ec72bc39a2a9?source=rss" target="_blank" rel="noopener">宮古島市内で一斉に種まき　27年産葉タバコ　関係者が豊作祈願し作業(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 10:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/63c61e84124ddb3902d2d8bc2f5f151693241f74?source=rss" target="_blank" rel="noopener">五穀豊穣と勤労に感謝　宮古神社で「新嘗祭」　琉球舞踊や獅子舞奉納(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 09:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6e4b7fb48ec809eab18a19b18ace5bc58dc36454?source=rss" target="_blank" rel="noopener">自然や歴史感じ350人快走　たらま島一周マラソン　富田５連覇、女子は横尾初Ｖ(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-22 10:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/500c228d2828443ea639189c3eb988aab6693ab9?source=rss" target="_blank" rel="noopener">宮古島の「朝陽と夕陽」切手に　日本郵便沖縄支社　800シート限定販売(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 10:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/914fc919cdbe547855c507b0ea050c6ee60aacd6?source=rss" target="_blank" rel="noopener">路上寝込み根絶へ一丸　宮古島署、年末控え啓発　協力店にのぼり旗交付(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 10:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6d98da37ce303ae75579250db309a7dbdd1452a4?source=rss" target="_blank" rel="noopener">宮古島市が愛称スポンサーを募集　伊良部球場　財源確保・地域活性化へ(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-19 10:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bac89d0e263d61d68db5f20422b6ec6888dfe673?source=rss" target="_blank" rel="noopener">子供たちの島外遠征を支援　グランディール　ＣＦ「アンナ・チャレンジ」設置　宮古島市長「子どもや保護者」に朗報(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-18 11:48</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/45c7694a75cb538e81f0b11a493ddcc10ff740b4?source=rss" target="_blank" rel="noopener">トライ出場全1550人が決定　第41回宮古島大会抽選会　地元勢75人　20日にメールで通知へ(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-17 10:14</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fd2b7d9466d4c750a00426e0e1276fd365d1342c?source=rss" target="_blank" rel="noopener">ヤギが角合わせ激突　宮古島市伊良部で「P1グランプリ」　「ムサシ」重量級初制覇(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-16 10:34</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d3a1f7952903ad7c7680f868cd67ac7e3ed78d7f?source=rss" target="_blank" rel="noopener">入域観光客62万6000人　宮古島市26年度上半期　3年連続で60万人超維持　前年比は4万人減(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-12 09:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/865b970b78edb76d481ff8b5ba15037b52febd9f?source=rss" target="_blank" rel="noopener">前年比1270羽増の１万2637羽　26年度サシバ飛来数　野鳥の会「本土での繁殖順調か」(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-11 10:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c9bbf8462ac922e9532434a897592a761b4791c9?source=rss" target="_blank" rel="noopener">笑顔で楽しく基本学ぶ　ラモスさんがサッカー指導　「久松島民祭」とのコラボ(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-10 09:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2a5c799a00b5d4460662e748f1f72dbaf26a430f?source=rss" target="_blank" rel="noopener">消防の仕事、楽しく体験　防災フェアに親子ら700人超　宮古島市消防本部(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-08 10:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b28ba6745a7ebc1beccb628f8a2aaf149080f73b?source=rss" target="_blank" rel="noopener">ＡＮＡ、下地島で操縦訓練再開　13年ぶり、パイロット養成へ(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-07 10:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9e42747cdd1bcb1c739fbfd645bb5ea51533e5a0?source=rss" target="_blank" rel="noopener">絵本の続き想像し描く　意見表す「こどもの権利」など体感　学童で出前授業　沖縄県普及啓発事業(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-06 10:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/90c6d424300b213f55e6bd71e2ceb955a9f48cf4?source=rss" target="_blank" rel="noopener">巨大モザイクアート作製へ　旧市役所平良庁舎仮囲い　宮古島市と北斗不動産グループ　市民から写真募集(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-05 10:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9b94686cad89eaef15a5465f34d9782c6a2ab81e?source=rss" target="_blank" rel="noopener">歌声と巡る宮古の歴史　宮古島市民文化祭・郷土史部会　碑や歌碑、由来学ぶバスツアー(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-04 11:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5766d184838052ce82de6dc2016135a393545dc0?source=rss" target="_blank" rel="noopener">伝統の輪600人が出演　クイチャーフェス2026宮古　24団体が節目の25周年祝う(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-03 10:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/95047467d9c4a409ddfb7ab3829703204e5a6bd0?source=rss" target="_blank" rel="noopener">宮古上布の技に触れる　宮古島の織物展開幕　作り手と来場者が交流(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-01 10:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ca7a36a22fa2a350f94b43ab870ccc0d0c2f3307?source=rss" target="_blank" rel="noopener">個性豊かに伝統芸能や演劇　宮古地区中学校総合文化祭・舞台発表(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-31 10:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b4da3a2eb27f35674dafa3d44863697849937068?source=rss" target="_blank" rel="noopener">30年後の介護保険を考えて　自作アンケへの協力呼び掛け　宮総実生活福祉科３年生の生徒４人(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-30 09:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f3548fb65f130084cc8b173bd1292eeccf98c229?source=rss" target="_blank" rel="noopener">「安全安心な宮古島へ」　市民総決起大会開催へ調整　観光協など　音楽イベントでの薬物発言など受け(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-29 10:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8b771054dd40c91a31f1bb6348a97e5f4024a9ff?source=rss" target="_blank" rel="noopener">宮古の農水産業被害8900万円　台風30号　サトウキビに大きな打撃(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-28 10:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/74542b157ede049f9963447a14534c6d23f1d8b6?source=rss" target="_blank" rel="noopener">マイペースで東平安名崎へ　がんずうマラソン　４コースに友人や家族連れら(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-27 09:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/62a1a36472bfeb09c2d782d774131b68fbe08318?source=rss" target="_blank" rel="noopener">最大瞬間風速35㍍を観測　台風30号　宮古から遠ざかる(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-25 10:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0113a261b080fb0e35633fe2ad611f1218e6a17e?source=rss" target="_blank" rel="noopener">宮古島地方が暴風域に　台風30号　最大瞬間風速30・１㍍　強風で転倒の70代女性重傷(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-24 10:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9bb71adc5e2b26b124c925ff19c8fb74c955422a?source=rss" target="_blank" rel="noopener">台風30号、きょう夕方に最接近か　宮古島地方　警報級の大雨に警戒必要(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-23 10:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/71fcfb8856ee833d9c1b73256f456b184ca43132?source=rss" target="_blank" rel="noopener">あす未明にも暴風警報か　宮古島地方　台風30号、警報級の大雨予報(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-22 10:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/573fb7f55b6d07e599740dcbc7049aaa20f76354?source=rss" target="_blank" rel="noopener">重量級は「仲皿１号」初制覇　多良間島ピンダアース大会　中量級「オカダ号」、軽量級「タカシ２号」(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-21 10:48</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9f5a01049b982f7f2d8985f37e23fc546f46cd28?source=rss" target="_blank" rel="noopener">各部門の入賞者たたえる　宮古島市民総合文化祭表彰式　一般展示の部が閉幕(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-20 10:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8dd6bdde6901852a3d6252d290f491701557bff7?source=rss" target="_blank" rel="noopener">嘉数市長「平和維持に必要」　日米共同演習前に市民意見交換会(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-18 10:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c1ed42c7f3b8c2858072e53ac643517ce565f4e2?source=rss" target="_blank" rel="noopener">芸術活動の成果一堂に　宮古島市民総合文化祭が開幕　一般の部展示(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-17 10:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1a1574887fc162730789af0a8655d320d6a0a43e?source=rss" target="_blank" rel="noopener">米軍オスプレイ、初飛来　宮古空港　隊員や物資輸送　日米共同演習へ陸自機も着陸(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-16 09:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7157f4ba571da220a72cfa169d422770121c68cf?source=rss" target="_blank" rel="noopener">米軍機が宮古空港に飛来　日米統合演習　19日から島内各地で訓練計画(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-15 09:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/40c14b9034661517f3bd936af2784533d68336f0?source=rss" target="_blank" rel="noopener">安全徹底と情報発信を要請　宮古島市の砂川副市長　日米演習で沖縄防衛局に(宮古毎日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-10-14 10:05</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

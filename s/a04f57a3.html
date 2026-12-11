@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-12 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">日刊自動車新聞</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/netdenjd/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4f38f246217206aeeb975533621952acbdcfd285?source=rss" target="_blank" rel="noopener">若者はどうして一年の終わりをただの区切りにしてしまうのか？　新米のら猫コンサルが見た自動車ディーラー「若者のリアル」（32）(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 09:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2db77cb46e507eea2bf17b4db34aaa67c19f516a?source=rss" target="_blank" rel="noopener">ホンダ、四竈真人執行役（49）の社長昇格を発表　2027年4月1日付で　三部敏宏社長は会長に(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 10:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1620a39a180f08f721ccf95fbc5a5147b68c0049?source=rss" target="_blank" rel="noopener">ヒョンデモビリティジャパン、大型ミニバン「スターリア」のEVを発売　ワゴンやバンなど4仕様を設定　616万円から(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 12:19</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/03d07672e280272cb9248b3bf00fa89e5f9b8aa4?source=rss" target="_blank" rel="noopener">EVモーターズ・ジャパンが事業停止、スポンサー候補撤退で民事再生が困難に　品質問題で経営悪化(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 08:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/aa89d1a7d38af43a697c72dc8c8fec5cb7853b63?source=rss" target="_blank" rel="noopener">ホンダ・レーシング、グランツーリスモワールドシリーズの公式パートナーに就任　12月11日からイベント開催(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 07:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e724b9a28307a72913bfd29b5f225e2eeecef3b5?source=rss" target="_blank" rel="noopener">連載「銀幕の名車たち」フリック × プリウス　時代の変化を示すハイブリッド車(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 11:37</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9f841727a7d78d8f02e0966408603497741d948a?source=rss" target="_blank" rel="noopener">国交省、バス・タクシーのカスハラ対策を強化　乗客に対する途中下車の要求が可能に(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 12:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fc022b97a048c7ff70b0ca0a4e49714ce4361217?source=rss" target="_blank" rel="noopener">ホンダの新型EV、ゼロシリーズ改め「アルファ」　インドで世界初公開　日本で2027年中に発売(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 07:23</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c364f6ed3950bc20d962d2bc20182441b4728907?source=rss" target="_blank" rel="noopener">三菱自、豪州とニュージーランドで新型EV「ASX VR-e」発売　鴻海からOEM調達(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 08:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a88a686680fe6b85e7ced8985a401bda53daf289?source=rss" target="_blank" rel="noopener">メキシコの日産・メルセデス合弁工場、ベトナム・ビンファストが買収　取得額は合わせて590億円(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 11:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a0ad7e61b05125e65f12d79c9bacf675c8153c05?source=rss" target="_blank" rel="noopener">スズキ、多目的電動台車「ミトラ」を事業化　2030年度に売上収益50億円へ　自律走行ロボットの「足」に(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 09:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c9289682183b2f4d68bfd5bdf1f87471d6f2702b?source=rss" target="_blank" rel="noopener">スズキとエリーパワー、湖西市で電池生産　2029年10月から供給開始　年産能力は0.48GWh(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 09:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a2db01bf6da148b46258a1ff9152298aa4acb1db?source=rss" target="_blank" rel="noopener">ホンダ、米国生産車のアキュラ「インテグラ・タイプS」12月18日に発売　左ハンドル6MTで限定250台　価格は899万円(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 07:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ec66dd572fd0842d7f4dcdf4abde93ce53a638eb?source=rss" target="_blank" rel="noopener">パーク24、情報漏えいの見舞金　本人確認書類流出で現金3000円　受け取り案内を12月1日に開始(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 12:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/608afcb7b6480ca38923a219e387cdf4d9fd7474?source=rss" target="_blank" rel="noopener">JAIA主催の輸入電動車普及促進イベント、東京プリンスホテルなどで開幕　EV展示や同乗企画を実施　ブース出展は過去最大の22者(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 11:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ef81ef430d7e5dc39d13b701e2d6138ef40252e7?source=rss" target="_blank" rel="noopener">スズキ、軽EV「eスカイ」ベースの「イグニス」を初公開　欧州などに2027年夏ごろ投入(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 11:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/10194f1e3d6793efae42f87cede7995f77983c95?source=rss" target="_blank" rel="noopener">トヨタ、米国生産の「カムリ」受注開始　右ウインカーレバーなど日本仕様に　価格は430万～520万円(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 08:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0b74333ee546e98bd4b1c031c33a14277d83f288?source=rss" target="_blank" rel="noopener">東海理化・アルプスアルパイン・日本精機の3社、共同購買で基本合意締結　サプライチェーン強靭化へ(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 12:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cd4aaa8227d331e58389c1e52850855a9fc8ac79?source=rss" target="_blank" rel="noopener">スズキ、埼玉と千葉の直営販売会社をそれぞれ統合　全国の直営販社は48社に(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 12:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3b618de4548944974ae87b5dc85a4b0b94525b23?source=rss" target="_blank" rel="noopener">2026年10月の欧州新車販売、9カ月連続プラス　HV伸び悩みも中国勢躍進でEV1.5倍　欧州自動車工業会(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c1573d245aa4bd4dbacb3078835c719705daf2b5?source=rss" target="_blank" rel="noopener">国交省、「置き配」トラブル防止へガイドライン案　荷物置いた時点で「配達完了」　12月11日までパブコメ(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 12:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2bdbe663eca8d861fe985a33a64a77979d5fe727?source=rss" target="_blank" rel="noopener">連載「銀幕の名車たち」あらうんど四万十 ～カールニカーラン～ × バモス　中年男の再起を見届けた車(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 11:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/666af28f7944ac5bac903d9f37dc5505d51fcd67?source=rss" target="_blank" rel="noopener">マセラティの「トライデントエンブレム」が誕生100年　日本法人が11月21、22日に記念イベント(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 09:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/02556b2722c1c0e5abb9dc958f03cf5c52f33286?source=rss" target="_blank" rel="noopener">CEV補助金、申請受け付けを終了　11月20日到着分で　次世代自動車振興センターが公表(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 21:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cdea2ce6f9e7313f8d403b051317a8a483d89c63?source=rss" target="_blank" rel="noopener">日本精工とNTN、2027年10月1日の経営統合を発表　持株会社名は「NTN日本精工」(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 16:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6b80bdf994a3f1a4388dd2a7e0de3c4bf4cd1594?source=rss" target="_blank" rel="noopener">CEV補助金、申請受付終了は11月20日・24日のいずれか　予算残高は66億円(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 12:49</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3f55f1e6ee7fc8c6a2371de3eefa2f2826f31c78?source=rss" target="_blank" rel="noopener">ホンダ、新型3列シートSUV「アヴァンシア」世界初公開　国内投入は2027年春　次世代ハイブリッドシステム搭載車の第1弾(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7cc124ef2e3c74a58414608b9b30be4d01c7eea7?source=rss" target="_blank" rel="noopener">日産、ルークスに「ロッククリーク」仕様を追加　ベース車も改良し最大5万9400円値上げ(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 11:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a8bdf132780748d2c9c6a81c052315e16a3cb4ee?source=rss" target="_blank" rel="noopener">ルノー・ジャポン、EVで「5（サンク）」復活　高性能版アルピーヌA290も設定　575万円から(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 09:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8c40adf643e8c6131009b5377c6ed5183df5dfe6?source=rss" target="_blank" rel="noopener">スバル、米国生産の大型SUV「アセント」を150台限定で国内投入　7人乗り上級グレードを770万円で(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 08:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ce001c624c9e4a0f17d70e7cf8b724e6866a8615?source=rss" target="_blank" rel="noopener">日本自動車工業会、「ジャパンモビリティショー2027」開催概要を発表　10月28日から11月7日まで(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-19 16:19</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e8061a341b40c6cd0c966152d3c0b812d7a73417?source=rss" target="_blank" rel="noopener">CEV補助金、予算残高は90億円　コールセンター電話殺到で車両登録済や下取日訂正などに限定を(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-19 15:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6d1b12e3aa6e6fe92a6bdcbe2e1813473e401834?source=rss" target="_blank" rel="noopener">ホンダ、「フリード」を一部改良　AIR EXに5人乗り追加　クロスターはデザイン変更　最大33万9900円値上げ(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-19 11:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6e52da1146f8b2a28c6c9bd779f820d256280d62?source=rss" target="_blank" rel="noopener">ホンダ、米アラバマ工場に740億円投資　大型HVやV6エンジンを生産(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-19 08:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f80a968c7f7b679e00958e003485c264f94ae164?source=rss" target="_blank" rel="noopener">CEV補助金、申請受付終了は11月20日・24日・25日のいずれか　予算残高は107億円　経産省発表(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-18 14:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e1ac58ed7d932383499e0ef6a2f40f4e1abf4db3?source=rss" target="_blank" rel="noopener">NGK、海外転勤に300万円　社員の「挑戦」を後押し　単身赴任手当も倍以上の11万円に(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-18 12:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/04c57280827baad54ff74e98f0a08ad0f2590c5a?source=rss" target="_blank" rel="noopener">日本自動車会議所がモータスポーツの仕事を学生に紹介　人材不足解消へまずは認知度向上(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-18 12:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/048414ce837cfc1786d206783f9ac736549794a4?source=rss" target="_blank" rel="noopener">EVなどのCEV補助金、早ければ11月20日にも申請受付終了　予算残高は約121億円　経産省発表(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-17 14:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f1ac274bb6dc8b12eea9833df8888c80e5e6c2b4?source=rss" target="_blank" rel="noopener">パーク24の2026年10月実績、カーシェア会員数が初めて減少　情報漏えい問題が影響か(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-17 12:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9780094500f2b501ab6934db22f5d951dac5ce0d?source=rss" target="_blank" rel="noopener">出光興産、キーパー技研と資本提携　VTホールディングスから株式13.39％取得　ガソリンスタンド併設店の拡充へ(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-17 11:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8a4c275944cf8a8cf87a1fc8a36d7363e859df80?source=rss" target="_blank" rel="noopener">日産、中国で新型車「NV200 PHEV」を世界初公開　日本などへの投入は未定　新型SUV「NX7」も予約開始(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-17 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/189510a14f401dea002a54443136f50b791e4b85?source=rss" target="_blank" rel="noopener">スバル、6速MTの「WRX」7年ぶり復活　S耐で磨いたノウハウを投入　価格は548万円(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-16 07:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/24def4cb7ea61c732fb9465b6aa1195f9c4a81e2?source=rss" target="_blank" rel="noopener">〈2026年10月度CM好感度ランキング〉ダイハツ「タント」が2カ月連続で首位　注目CMはスズキ「eスカイ」(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-14 19:44</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1e124f26425d9a270a12c70e3c5608e26dbebe10?source=rss" target="_blank" rel="noopener">ハーレーダビッドソンジャパン、新型車「スプリント440」発表　ハーレー初心者などターゲット(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-14 12:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2ee44b54073ee2f220123056f4e9a3a1094bb809?source=rss" target="_blank" rel="noopener">若者はどうして型を学ぶ期間をもどかしく感じてしまうのか？　新米のら猫コンサルが見た自動車ディーラー「若者のリアル」（31）(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-13 09:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8c865455197669610ee85a9ca4e089378ac490b2?source=rss" target="_blank" rel="noopener">ホンダ、ZR-Vを最大30万8000円値下げ　装備や仕様を見直し　新価格は349万9100円から(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-13 08:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f0ac450910b1b2150dd7531cd961e2acdd2da1f4?source=rss" target="_blank" rel="noopener">日産の2026年4～9月期決算、2年連続の最終赤字　米国・日本の販売増で営業利益は黒字　中国低迷も通期予想は据え置き(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-11 19:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a733c9ae9a81fc90a4e552370fec2d0e6a96db53?source=rss" target="_blank" rel="noopener">CEV補助金の申請受け付け、早ければ11月下旬にも終了　経産省が発表(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-11 17:38</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/074fca01f8a0c47af2d5c7c6798647c3a56ec34a?source=rss" target="_blank" rel="noopener">アーチオンの2026年4～9月期決算、販売好調で営業利益720億円確保　下期は中東情勢がリスクに(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-10 20:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3a338f978d5a99fffc359a2d27be4f6d125bfc1e?source=rss" target="_blank" rel="noopener">スズキの2026年4～9月期決算、インド好調で売上高と純利益が過去最高　原材料高騰で通期予想は据え置き(日刊自動車新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-10 18:27</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

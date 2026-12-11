@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-12 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">ねとらぼ</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/it_nlab/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/01d58eb1651544513b07262b214d1f27275a168f?source=rss" target="_blank" rel="noopener">AIに生後2カ月の娘を「猫にして」と頼んでみたら……　鳥肌が立つ姿に「すっごく似ていてびっくりですっ！」「表情までそっくり」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 06:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2396390c278b2f78b830b3b42e7893f6c2348b13?source=rss" target="_blank" rel="noopener">「家にある米が一瞬でなくなる」卵を買う量が“5倍”になる食べ方に「発想なかった」「絶対作ります」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 06:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/96d3a04681795081911a382a343058421df4c204?source=rss" target="_blank" rel="noopener">「お年賀決定しました」　とらやの定番羊羹が新年仕様に→箱を開けると……　遊び心あふれる限定デザインに「食べるの勿体ない！」「なんというかわいさ」の声(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 22:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a2c491456b3e2a3a6ded5319b961f69c65db523f?source=rss" target="_blank" rel="noopener">「よかったので色違いを購入」　ワークマンの“1900円暖かくて動きやすいスラックス”が人気！　「秋冬のアウトドアで活躍しそう」「予想以上に暖かくて履き心地が良い」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 22:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f1a2e8c5167d3c99162f8757c8fb7a5e6e3ba497?source=rss" target="_blank" rel="noopener">「とても着痩せします！」　GUの“2990円ゆったりシャツ”を着ると……　絶妙な落ち感のシルエットに「めちゃくちゃオシャレに見える」「生地感や色味も理想通り」の声(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 22:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/eda94bf011a6bf63d2b0acd7bd0a7a54462653b0?source=rss" target="_blank" rel="noopener">500円で買った中古の“シルバニアのおうち”、100均アイテムでリメイクすると……　印象ガラリの変身に「素敵リフォーム」「チャレンジしてみたい」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 22:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/db68b44158790d5b3a0600d791a0a04840f80ded?source=rss" target="_blank" rel="noopener">無印良品の“2990円防寒アイテム”→頭からすっぽりかぶると……「髪ボサボサでもすぐ家出れます」「ひとつで完了」「本当にチクチクしない」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 22:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9b94cc330b522f53209a07f0ac6627818f21e37e?source=rss" target="_blank" rel="noopener">トイレットペーパーの芯は捨てないで！　ハサミを入れていく……　完成した想像を超えるアイテムに称賛「完璧！」「素晴らしい結果」【海外】(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 22:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/16c572fe110681c31cef11b0ddf01e72177e25b4?source=rss" target="_blank" rel="noopener">「ちょっと待ってwww」　沖縄の人気スーパー「ユニオンスカラのグッズ」を裏返してみると……まさかのデザインで二度見　「飛ぶように売れてます」「品切れ多いので補充してください！」の声(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 21:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d646aea3e4ee6422888e042a162aa2fb368abc7e?source=rss" target="_blank" rel="noopener">ユニクロの“約5000円値下げダウン”着てみたら……「最初からこっちを買うべきでした」「手首から冷気が入ってこないのがいい」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 21:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8cd6717650bc35e3de69f4ef0f7600adb4e5efbf?source=rss" target="_blank" rel="noopener">「ソファよりも座りたい」　IKEAの“ローチェア”に「あぐらをかいてもゆったり」「ちょっとまってくれ、ばかかわいい…」「もう一つ買い足そうか？」の声(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 21:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9ab141e17f196da9cb4a60037bf13c1b8ff10797?source=rss" target="_blank" rel="noopener">「オールブラックでカッコいい！」　ワークマンの“1900円防水スニーカー”が大好評　「毎日1万歩以上歩いても疲れない」「土砂降りでも中は濡れませんでした」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 21:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6ec212fbe64f48f273ec96629cce0642a399a26e?source=rss" target="_blank" rel="noopener">「今年も買い足しで3着目」　中川政七商店の“タートルニットワンピ”が高評価　「これぞまさに八方美人」「着るだけで上品に」「いっぱい食べても安心」の声(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 21:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7351709a4f64dd8b0036e98716e31bd722a9e298?source=rss" target="_blank" rel="noopener">「うおお、これはこってり濃厚なケーキだわ」　ファミマ新作“165円スイーツ”が人気　「いい時代に産まれたな」「片手で食べやすい」【実食レビュー】(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 21:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d42b5e489ded6fd4dae967328c3b8f6051ab0cbb?source=rss" target="_blank" rel="noopener">ユニクロで「5着買いました」と話題の“パーカー“→「職場で何人にも『どこの？』と聞かれた」「高級感もある」「着心地がいい」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 21:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/210d307a6a4622bbd93afd289ee65ea978fca376?source=rss" target="_blank" rel="noopener">むいたミカンを常温で放置したら→54日後……　目を疑う光景に「ヤバい、すごすぎる！」「衝撃の展開」【海外】(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 21:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/448a9916e80091c7b4dd4d5d47125aeb502643a1?source=rss" target="_blank" rel="noopener">「暖かくてずっと履いていたいです」　ノースフェイスの“ゴワゴワしない裏起毛パンツ”が大好評「シルエットが綺麗」「3年間冬は毎日着用して再購入」の声(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 21:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/07c347c38aad4f360a588a5d586bcdd912609331?source=rss" target="_blank" rel="noopener">「Yo」と送るだけで100万人が使ったアプリ、約10年ぶりに復活　なぜ今よみがえったのか【開発者インタビュー】(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 21:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2d055f6b4de7a71c3711f2fe72986c6ad975d79a?source=rss" target="_blank" rel="noopener">初代G-SHOCK→フルメタル化すると……「最高にカッコいいオトナのGショック」「鉄の塊の美術品」「入手してから3年半、飽きもなく満足」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 21:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/39959c74e3f1addd96c0202a64a5ae7ea1a0ee07?source=rss" target="_blank" rel="noopener">「なんだコレー！？　超暖か……暑い！」　ワークマンの“断熱ジャケット”に驚きの声　「体温が逃げない！」「羽織ってバイクで市内を走っても全く寒く感じない」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 21:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/be4e179fef914ca0e461992b635be3eeabba12af?source=rss" target="_blank" rel="noopener">ザ・ノース・フェイスのジャケットを2年越しで買った30代男性　「結局こういうジャケットが一番使える」忖度なしレビューに「欲しいかもー！」「買っちゃいました」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 21:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/639ab810aded81c3fe8acf9833610960f541775f?source=rss" target="_blank" rel="noopener">フリマで500円だったニューバランス996→ひたすら磨いていくと……「え！？すごーーい！！」　驚がくの仕上がりに「感動すぎる」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 20:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1c97b74af10748b204b3dccabb81f265d3e91e11?source=rss" target="_blank" rel="noopener">会社にも履いていけるニューバランスの“6000円台スニーカー”に「教えたく無いぐらい履きやすい」「思っている以上に軽い」の声(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 20:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/70473246cf530f8644ef7e7e259cbd337e8ddb03?source=rss" target="_blank" rel="noopener">「これは気が付かない」　登山中、山道に隠れていたのは……　驚きの正体に「ガッツリ写ってますね」「みっけ！」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 20:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/663388802b51deb0097076003efc3ebd703d5427?source=rss" target="_blank" rel="noopener">親戚が「使わないから」とくれたティーセット→ソーサーを見ると……　まさかの“マーク”に「間違い無いです」「大切になさって」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 20:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a0976447625b8b556caa5655792ef6eb522f6680?source=rss" target="_blank" rel="noopener">妹が東京に遊びに来た→兄が早めのクリスマスディナーを用意すると……　圧巻の光景に「良いお兄ちゃんすぎる」「料理がプロ並み」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 20:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9191bf6423873452cb216ed472ee924f66e5a03b?source=rss" target="_blank" rel="noopener">「10個買って、さらに10個追加！」ニトリの“自由自在な収納”が好評「家の引き出し全部これで揃えたい」「ぴったり入って最高」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 20:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/737c13da5cc14ad55144f5eff1dd594828529e0f?source=rss" target="_blank" rel="noopener">【FNS歌謡祭】「これでいいのか」「びっくりした」工藤静香の最新姿に「スタイル良くないと……」「すごいギラギラ」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 20:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7e00b38309ccefb7d66263dafd62f20080d7683a?source=rss" target="_blank" rel="noopener">「私の本職は一応先生です」→私服を見ると……「マジか！？」　信じられない姿が62万表示「ギャップに萌えます」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 20:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/46a32bd12835d8167af253ea58b78a8b3211aac9?source=rss" target="_blank" rel="noopener">「まさにラーメンの王！」　男性が選ぶ“最高にうまいと思う醤油味の袋麺”1位に「スープがなんと言っても絶品」「麺のつるもち感が最高で王道の醤油ラーメン」の声(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 20:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/86da755f7008ad323d3f68f89b5f4289b0170ab9?source=rss" target="_blank" rel="noopener">夫が娘を連れて帰省→残された妻「さみしいなぁ」　まさかの食卓にツッコミ「嘘はよくない笑」「最高やぁん」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 20:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d2ccf47e23c723c707ecdfc986123b5cd3fe570f?source=rss" target="_blank" rel="noopener">「変なスマートウォッチよりシンプル」　カシオの“2640円腕時計”に「時計はもうこれで十分!!」「G-SHOCKみたいで良い」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4c51208aba773fca1b3ef0748270ce7e22c800be?source=rss" target="_blank" rel="noopener">編み物歴たった1年!?　一目惚れの毛糸で編んだ“名画“みたいな完成品に「なんと美しいのか」「眼福」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/841c9ef2d76e6c8317f28fa6936dd6d0a1f25262?source=rss" target="_blank" rel="noopener">もしもの時に備えたい→無印良品の“スリッパ”を使ってみたら……「底が硬くて安心」「履き心地良いので普段使いにも」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/92b1fde1dd9fd4ed7fa6ffee1a5bb1f63de66463?source=rss" target="_blank" rel="noopener">88歳母にウエディングドレスを着せたら……　圧巻の姿に「エリザベス女王みたい」「88歳には全然見えない」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d2e3cca6f6b56ba1d6858f49fe2847f803980be0?source=rss" target="_blank" rel="noopener">「炭治郎って言われすぎて悲しい」→すっぴんの女性が緑のワンピースを着ると……　まさかの姿に「その服似合うのマジですごい」「全然変じゃない」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/10e7619f15647ca1be440852d9e36cdaf308e91e?source=rss" target="_blank" rel="noopener">医者に「君、肥満ですね」と言われた小4男子→十数年後……　現在の姿に「えぐいな」「あなたはすごいよ」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/da4fbcc4a3b16caf3ff7fa94694493a307e1cc42?source=rss" target="_blank" rel="noopener">「これが一番いい」　ユニクロの“軽くて暖かいフリース素材のジョガーパンツ”が人気！　「薄手で軽く動きやすい」「暖かく何より肌触り最高」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c9e67a29b8424b9f3884a7177cf1e1be8aca447c?source=rss" target="_blank" rel="noopener">94キロ花嫁→「細見え」を無視して、当日着たのは……　驚きの晴れ姿に「やっばい衝撃」「新郎もドキドキだったでしょうね」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f83dcbf72cfc4bd27480294f1c0304f9031387a1?source=rss" target="_blank" rel="noopener">16歳で妊娠したママ→14年後……衝撃の姿に「子どもは大きくなってるのに、母ちゃん若くなってる」「どういう魔法？」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e205f43ce2abd0ca0df54a78d8d4d089cc3dc3d1?source=rss" target="_blank" rel="noopener">ニコアンドが大阪のスーパーとコラボしたら……「時代が追いついた」　衝撃のアイテムに「さすがに欲しい」「なぜか買わないといけない気がしてきた」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/df4fbf05168e3a1f5c24a8f1ff0ec45fce48da45?source=rss" target="_blank" rel="noopener">ディズニーへ行くママ「使ってもいいかな？」→10年前に購入したまさかのグッズに「高レベル猛者」「キャストさんが声かけてくれますよ」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2902e6e34b52acd212221187860a793a45b826b9?source=rss" target="_blank" rel="noopener">妻が「豚のヘリコプター」と呼んだ、高級ブランドのネクタイ→見れば納得の光景に「もう豚コプターにしか見えない」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/aca10fb39c95a24d59fce4ea66688a235d678ab9?source=rss" target="_blank" rel="noopener">「流石の定番。おいしいです」　男性に聞いた“最高にうまいと思うカップうどん”1位に「ほっとする味わいで安定のおいしさ」「手頃に作れてダシがおいしいから飽きない」の声(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a6330c6e27c20e81e20d11b4e523e77452c8cd18?source=rss" target="_blank" rel="noopener">母のお下がり振袖で成人式の前撮り→両親、弟がカメラを向けると……　圧巻の晴れ姿に「自慢の娘さん」「チョイスが粋」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e7c4984803f482e5cda0c84809f88d9e0e8cab20?source=rss" target="_blank" rel="noopener">「唯一バイクに使えるジャケがこれ」 ワークマンの“高機能ジャケット”が高評価　「厳寒期走行も全然可能」「座ったときに腰が出なくていい」の声(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 18:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6353dd0a8ad3a581b54ebdcfeb16f9bc060fa6e8?source=rss" target="_blank" rel="noopener">「あと10個ぐらい食べたい」　男性に聞いた“買ってきてほしい兵庫県のお土産（お菓子・スイーツ）”1位に「滑らかな舌触りでおいしい」「カラメルが濃厚で非常に美味でした」の声(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 18:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7f27b6e35ab81dfaaed5c392b3b4fc6a26b0c9e3?source=rss" target="_blank" rel="noopener">辻希美「コストコで夕飯買ってきて！」　総額“7万5626円”の購入品を夫・杉浦太陽が公開「いい旦那さん」「スゴい優しいなぁ」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 18:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/68643c9773a923118225a095940aa77f2a5f7d0d?source=rss" target="_blank" rel="noopener">部屋着にもインナーにも　ユニクロの“綿100％長袖Tシャツ”が1290円に！　「色違いで6枚使用」「他の物に手がでません」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e63c0773df679bf754eabbe1bf3de7d4662bd5aa?source=rss" target="_blank" rel="noopener">「え？え？え？」ディズニー“エレクトリカルパレード”リニューアル発表にさまざまな声　「復活激アツ」「どのフロートと交代するの……」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 17:46</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

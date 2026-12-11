@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-12 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">京都新聞</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/kyt/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a13f58fcad103fd67dafe43b1cb5a715f9c04361?source=rss" target="_blank" rel="noopener">滋賀県の国道で大型トラック衝突事故、43歳男性の死亡を確認(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 21:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5504654a8025129743534116cadb9bbb8464171b?source=rss" target="_blank" rel="noopener">「おとりの振り込みで捜査する」を信じ、79歳女性が1200万円を送金、だましとられる(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 19:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7c17f23e5eb097ee9b57a94906b60ea511a7b3c1?source=rss" target="_blank" rel="noopener">82歳女性から400万円をだまし取ろうとした疑い　54歳無職の男を逮捕(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 19:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e3ac2fc09c6a4f9513f6bbc7fd37a5f78d615771?source=rss" target="_blank" rel="noopener">救急搬送の患者に人工呼吸器の配管接続せず　低酸素脳症で意識不明「不適切な処置、深くおわび」(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 18:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/33e2ab5bc88270654839eefdd842860f198e7d42?source=rss" target="_blank" rel="noopener">タクシーの乗客の女性を抱きしめた疑いで逮捕　運転手男性を不起訴(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 18:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c3ebcc0f3ee92acd3ac37f4f656daf57c5ca2405?source=rss" target="_blank" rel="noopener">車の中で知人女性に性的暴行した疑いで逮捕　38歳男性を不起訴(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 18:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e07145196491fb07a15dccbdc8e7e8c7f4073935?source=rss" target="_blank" rel="noopener">社説：関文科相とカネ　首相は直ちに更迭せよ(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 16:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/28391a2679058309884433cb1c1faf6790afe2df?source=rss" target="_blank" rel="noopener">社説：自衛官「訓練」死　人命軽視の集団暴行か(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 16:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/582f3eea6a3e11ee7e83ed778e3289d49afcd4ef?source=rss" target="_blank" rel="noopener">中央道など高速3路線、週明け14日「雪」の可能性　ネクスコ中日本「滑り止めを」注意喚起(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 15:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e111cb6dc7e2b028b8a240e5ca5332c35eba5a1c?source=rss" target="_blank" rel="noopener">大災害で避けられぬ「犠牲者の弔い」　京都府南部の多くの自治体、事前に遺体安置所決めない背景(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 10:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/80783cd07ab3ad159c1d2369ba219915c09da1fd?source=rss" target="_blank" rel="noopener">大型トラックがセンターライン越え衝突、運転の男性が死亡　滋賀の国道161号(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 09:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1dd343e9744534681550a802d71b6f5f19843f3f?source=rss" target="_blank" rel="noopener">東海道新幹線が一時運転見合わせ　京都駅で線路内に人立ち入り「警察と係員が保護」(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 20:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d70192e4770cd7203a93d6c59710a5109218f587?source=rss" target="_blank" rel="noopener">掃除用具交換の委託先への代金を不当に減額　公取委がレンタル会社に再発防止勧告(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 20:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1fdb9190c1c3c3d17a032a4933bb006c1d6cd6cf?source=rss" target="_blank" rel="noopener">近鉄京都線の踏切で車が脱輪、近鉄宮津ー高の原で一時運転見合わせ(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 20:27</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/69016a6ac029674c57dd2cc794c4adf3a8059a0d?source=rss" target="_blank" rel="noopener">京都・長岡京市のふるさと納税返礼品代金164万円が未払いに　東京の業者に返還求める(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 20:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4640f7120dc47ead6f9e6c7093a3638e4e92d69e?source=rss" target="_blank" rel="noopener">駐車禁止区間に駐車中のトレーラーに追突、ミニバイクの男性が死亡(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c9c49d2a218020fd193a9795fbbc3bd42d1adac4?source=rss" target="_blank" rel="noopener">アパートで女性の首を包丁で刺し殺害、交際相手の80歳男に懲役15年判決(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/90202736857719961cc8db73c8ca6224c7f55fc0?source=rss" target="_blank" rel="noopener">中傷動画投稿のユーチューバーら、恐喝未遂容疑は不起訴　「証拠関係を慎重に判断した結果」(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/38f66f8f5ef742405a4890a3e39ee6d0714cdba6?source=rss" target="_blank" rel="noopener">交番前に爆竹投げ込み「ショウリンジじゃー」、業務妨害疑い中3男子を家裁送致　「少林寺レーシング」関西で問題に(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 18:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/357ea4ffdc719c29ed60cee6835b1c0a1c3e9587?source=rss" target="_blank" rel="noopener">陸自駐屯地内で水銀240グラム紛失、下水管通じ外部流出の恐れ　(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 18:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/19f10492a7bdda4166228156b254821c3a8e0367?source=rss" target="_blank" rel="noopener">看護職員の研修システムに不正アクセス　個人情報1万4千件が漏えい恐れ(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 17:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/66517e179815953bfce66503aa0f922960b05df6?source=rss" target="_blank" rel="noopener">警官かたり、トイレに金の延べ棒置かせてだまし取った疑い　台湾籍の自称カメラマンを再逮捕(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 17:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/10b606d5fe6eb7076caacbe51533d5818171cbdf?source=rss" target="_blank" rel="noopener">社説：免許流用の拡大　全容解明して悪弊絶て(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 16:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3ac95c14f6f33b30e05070ee52017ad2f64083b9?source=rss" target="_blank" rel="noopener">社説：同性婚「有効」審　法整備へ議論を進めよ(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 16:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/64797c9f3f187a49c1373d3e4c05158170231433?source=rss" target="_blank" rel="noopener">京都市山科区の4200軒超で一時停電(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 15:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c17a54961a1ea66df1c1349fa524667a9cb0c041?source=rss" target="_blank" rel="noopener">滋賀県高島市で使用済み食用油をバイオディーゼル燃料に再生する取り組みスタート　CO2排出削減目指す(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 14:27</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/81dd5ffc61b0413d220f404b06a9f49bb9b27e5d?source=rss" target="_blank" rel="noopener">「命の恩人」学生4人が転落した釣り人救う大手柄　漕艇部で培ったチームワークが奏功(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 10:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/633c1a404cd7ac52be890d88c56cf97231920d23?source=rss" target="_blank" rel="noopener">市がし尿くみ取り作業料未徴収　担当者「多忙」で納付書遅れず「1人で抱え込んでしまい…」(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d60fc138964551db34fa346b49eddc56de4d1a48?source=rss" target="_blank" rel="noopener">【速報】佛教大学で個人情報漏えい可能性　システムに不正アクセスの形跡(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 21:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/980b4904d0df422ab692ceb8425bc10e25336f77?source=rss" target="_blank" rel="noopener">【速報】京都サンガが天皇杯4回戦で広島に競り負け　前回大会に続きベスト16止まり(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 21:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9e4dc1d96975c5615e0e888196c255cb0c1fd6f3?source=rss" target="_blank" rel="noopener">市のふるさと納税の返礼品代金で「未払い」　中間管理業者、全国の自治体でも(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 19:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e21c158fa21a75761d40a37df50c9fcea95c0321?source=rss" target="_blank" rel="noopener">詐欺疑いで逮捕された男性、不起訴処分(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 18:27</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/de2151500e313fd8e6c4571c5541ea6563d4f59f?source=rss" target="_blank" rel="noopener">詐欺疑いで逮捕された男性、不起訴処分(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 18:27</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/17241f8b2a81ee7bf00b4544e23b16271952f1cc?source=rss" target="_blank" rel="noopener">「夜景を見に行くため暴走した」容疑で19歳男と16歳少年逮捕、高校生4人書類送検(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 17:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/86b0612dcdce1ecd687e5b8554452cd58c0ec550?source=rss" target="_blank" rel="noopener">大阪の3位は「プレミアム商品券」、府政やスポーツもランクイン　今年のGoogle検索ランキング(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 17:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fe2cd58c9f07ad2a27b483b1aa20e935464c5a36?source=rss" target="_blank" rel="noopener">社説：自転車の青切符　ルールの徹底は道半ば(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 16:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0705bedeb1c6c10d7d8fb796630fcd8652e1f51e?source=rss" target="_blank" rel="noopener">京都市北区の佛教大学で「アートサロン」　京都新聞の美術担当記者が振り返る「この1年」(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 16:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5709391d49f979d3a0f2c49e0f4abfcac1364f10?source=rss" target="_blank" rel="noopener">社説：万博への国費　不透明な膨張、検証せよ(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 16:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d11b7adf480ec1dcec7fc530470a91b68c23ebb2?source=rss" target="_blank" rel="noopener">立命館守山高校がアメリカンフットボール部の無期限活動停止と発表(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 15:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/eb45eaade9d9eb851fa13401539d0efa92699cfb?source=rss" target="_blank" rel="noopener">京都の「ソムリエ」世界3位　笑顔と経験・知識生かす「人間性、突き詰めたい」(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 10:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0e2958d5316a693e0b7510ea440533d16f308879?source=rss" target="_blank" rel="noopener">特殊詐欺「出し子」疑い、男性を不起訴(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 19:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9b771d64797c02cf15aa826f0912f7d60d2bf038?source=rss" target="_blank" rel="noopener">生成AIで偽の「電子ギフトカード買い取りサイト」作成し運営　容疑のデイトレーダー再逮捕(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 19:27</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a78229418990448f1b945d638c773952168bfb59?source=rss" target="_blank" rel="noopener">検察官名乗る男が「資産調査に協力するように」　62歳女性が1620万円だまし取られる(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 19:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6983ba9ae6139fec8694ca87463a2532a76cb94a?source=rss" target="_blank" rel="noopener">酒気帯び運転の車が線路進入、120メートル走行後にタイヤ破裂　電車15本運休、容疑の男逮捕　(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2b3a1b27aac08eeb1b9df73225e8ae6211837673?source=rss" target="_blank" rel="noopener">社説：ＡＩ兵器の規制　軍事利用に歯止めが急務だ(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 16:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3373dd4e936683588a43c310e29dd608488868db?source=rss" target="_blank" rel="noopener">無免許運転の疑いで県立高校の会計年度任用職員の67歳女を逮捕　通勤手当の不正受給で処分歴も「厳正に対処」(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 12:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/07e7be3dad172adfeef9e21c797c03c9c56813d0?source=rss" target="_blank" rel="noopener">JR湖西線京都ー近江今津駅間で一時運転を見合わせ(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 11:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a24539d38d5803d89d14d30963da0d0d6b86e7ac?source=rss" target="_blank" rel="noopener">火災原因「たばこ」「放火」にかわり最多になったのは　急速普及の「電池」　何が危険なのか(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 10:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/44153b5ed6b8d16ec65577cc23b78072e5cceec9?source=rss" target="_blank" rel="noopener">丁字路交差点でライトバンと衝突、ミニバイクの女性が死亡(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 20:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f5a9841c0ded3c7c55b685db76afd0fb5afdcc0a?source=rss" target="_blank" rel="noopener">京都・嵐山の鵜小屋放置問題、原告が敗訴　京都地裁「府の命令は適法」(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 20:12</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

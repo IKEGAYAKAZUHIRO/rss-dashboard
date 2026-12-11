@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-12 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">沖縄タイムス</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/okinawat/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8eb653e593b0e35d054ffcbb526a3bd3bae5ca53?source=rss" target="_blank" rel="noopener">【スターシアターズ・榮慶子の映画コレ見た？】『ブルネロ　静かなる先見者』尊厳ある働き方を追求(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 06:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4e7d37bc807a045cd2f6234c3f53545cf3dd496f?source=rss" target="_blank" rel="noopener">リメークが表す再生や共生　染色家・平井真人の新たな試み　那覇市で12月13日まで展示会(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 06:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/26d1db1390b9f0b88901515d855428574ea1edee?source=rss" target="_blank" rel="noopener">バス同士が事故　琉銀本店・沖銀本店近くの交差点　那覇市(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 18:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/63bd83a2c7f063cb4e011051ffccf341f8ac18a1?source=rss" target="_blank" rel="noopener">「遅刻しそうになり」嘘の110番した容疑　19歳会社員を書類送検　浦添署(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 17:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5a1d590f52c413ed6ed0efa1b519fc0deed193bc?source=rss" target="_blank" rel="noopener">棒術や獅子舞、旗頭　地域の伝統芸能を次世代へ　那覇市の上間伝統芸能保存会が30周年、映像で歩み振り返る(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 13:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f2e014cd300d6c7e63992c77f877cd7bab0f1afb?source=rss" target="_blank" rel="noopener">朝7時から味わえる体に優しい和定食　魚と野菜、自家製納豆麹も　沖縄市・おたま 朝食や昼飯や(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 12:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7cb1257df9ea7efc4f7c2cf6d7352bedfe8b8457?source=rss" target="_blank" rel="noopener">沖縄市ゲート通りの風俗店摘発、会社代表の男を再逮捕　覚醒剤など営利目的で所持疑い(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 12:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3690a46ce8bf34153198ca29ffcc55f833e2de22?source=rss" target="_blank" rel="noopener">【速報】インフルエンザが再拡大　県が今季2回目の注意報　1週間で580人、60歳以上が最多(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 11:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/531e5ff7cd9dc417d3191b49560868756441da35?source=rss" target="_blank" rel="noopener">ジャングリア沖縄が年間パスポート初導入　2月末まで約33％引き　12月22日から販売(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 11:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6c3de6b914251f043ab394b2d7e488e54aa6c260?source=rss" target="_blank" rel="noopener">盗撮目的で女子更衣室に侵入か　航空自衛隊の32歳男を逮捕(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 11:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d089b1c03b50d8fb941ab2f4256b578b7672d4e1?source=rss" target="_blank" rel="noopener">［社説］非核三原則の例外明記　見直すなら民意を問え(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 09:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c693ef39ba558b8400ac866bc6444fc9fdac1223?source=rss" target="_blank" rel="noopener">【特集】驚異の技と感動が再び　ハッピードリームサーカス沖縄公演、12月18日豊見城で開幕(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 09:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9b2417e0a94a3df9585616a44411f7a6f52854f3?source=rss" target="_blank" rel="noopener">車エビや赤鶏、島野菜ビビンバも　久米島の魅力が一堂に　12月11日から那覇で「観光・物産と芸能フェア」(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/720b075956ac0ce8c7bdf114dfe6cf8aef4c7fe0?source=rss" target="_blank" rel="noopener">過去最多のハーレー150台がパレード　沖縄市「ゲート2フェスタ」13日（日）開催(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 07:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4d4ceabadd21753714fe322f09f3646395af78d7?source=rss" target="_blank" rel="noopener">D－51やハンサムなど20組が出演　共生社会の実現目指すコンサート　那覇で12月13日(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 06:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f01accdb5af46fea6890ca43060a1942e7cc3f1d?source=rss" target="_blank" rel="noopener">沖縄「エイズ患者」全国2番目、梅毒も依然多く　県が匿名の500円検査、25日まで(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5c121d113d7971f8cbfe4e83aefdd5f14310227e?source=rss" target="_blank" rel="noopener">登校中の9歳男児がひき逃げ被害　横断歩道で車にはねられる　沖縄・八重瀬町(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 17:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/577b599d44fd2b9057ea70251b33d00fd8144070?source=rss" target="_blank" rel="noopener">「巨大な足が降ってきた」沖縄戦の不思議な証言　小原猛さんが怪談作家になったきっかけ(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 16:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/83d42a3e6b3efe8f4f708323db60ed12d1b78835?source=rss" target="_blank" rel="noopener">沖縄のミュージシャンやバンド23組が出演　カデナロックフェス　12月12・13日「道の駅かでな」で開催(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 15:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fc8871a75e7ed1b0f94f8ccc8c63f1c3119524dd?source=rss" target="_blank" rel="noopener">沖縄県職員に冬のボーナス　一般平均80万9484円　初支給の古謝知事はいくら？(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 11:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/73d247ce8f7d51a65fe70eafd37807039c48e6ec?source=rss" target="_blank" rel="noopener">「沖縄の人々が先住民との認識全くない」外務省、国連での中国の発言に反論(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 10:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dfcc5b7b787886270b259186b043d6e0a3781643?source=rss" target="_blank" rel="noopener">北谷町美浜に高さ18mのクリスマスピラミッド　ドイツ発祥の装飾、あす点灯式(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 10:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/860a901e714495a7e62ebfddac5daf11311649be?source=rss" target="_blank" rel="noopener">訪問診療は寝たきりの人だけではない　認知症などで一人での受診が難しい人も対象　住み慣れた場所で暮らす(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 09:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fc7199e8184db1af84eb1fb12dca8c2948f2e4fb?source=rss" target="_blank" rel="noopener">［社説］生活保護の住宅扶助　実態に即した見直しを(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/da1468ac09be6eed6a9b20d1ad6cfeb0cf2a1262?source=rss" target="_blank" rel="noopener">勤務先の病院から睡眠鎮静剤を不正入手か　4人に性暴行、元看護師の男に懲役20年求刑　那覇(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 07:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8c27b6358389731f33ef5064f6214b51e9595c6a?source=rss" target="_blank" rel="noopener">【沖縄の天気】12月10日から11日　沖縄本島地方・宮古島地方・八重山地方・大東島地方(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 06:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f6e3af1d6b8751c03426db86875670602a8ffe7a?source=rss" target="_blank" rel="noopener">八重瀬町で17歳少年が頭から出血、手首付近を骨折か　少女2人は軽傷(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 05:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a6677c6b1737467518713a94a4722e41e06f9ecb?source=rss" target="_blank" rel="noopener">色鮮やかな衣装で軽快にサンバ　沖縄国際カーニバル休止も文化絶やさず　沖縄市で県内外5団体がパレード(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 18:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7db9c44af7e81c2f05910869b9303470a403d89f?source=rss" target="_blank" rel="noopener">「潜水中に遭遇したら危険」 漁師も驚く370キロのイタチザメ、伊良部島沖で捕獲(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 17:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f0ee5ab0ba2b6a657e95899849443bc60f204c5f?source=rss" target="_blank" rel="noopener">［沖縄days］高校時代のチームメイトと再会　沖縄市(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 17:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2ba4dbec8dab6fce871ea4a289cd04771d99b0fc?source=rss" target="_blank" rel="noopener">「中城モール」が「ヨナシロ中城モール」に社名変更　創業由来の名称復活(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 15:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/25fdeb1bdfcbc44d99056d5d536478f9f36d3bdd?source=rss" target="_blank" rel="noopener">【速報】JAL搭乗システムに不具合　那覇空港や羽田など各地で(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 14:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1ba7efdd4e049bcee45b33bde60c1869322739ec?source=rss" target="_blank" rel="noopener">「今年最後の思い出に」　宝くじ幸運アンバサダー・吉田梨乃さん　年末ジャンボをPR(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 13:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/81d4167c2faf5ac09aef1bc2eebf7d6b096039c9?source=rss" target="_blank" rel="noopener">「おうちにサンタさんやってくるよ」　嘉手納町でイルミネーション点灯式　子どもたちにお菓子をプレゼント(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 12:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/94bfa6f5e0df6dba26ed342dfad4d1cc6c7939c8?source=rss" target="_blank" rel="noopener">南風原「イオン一日橋」プレオープン　正式営業はあす10日から　専門店25店舗が入居(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 11:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e69a688f16002708d1ec2f43edf449dd88431ab7?source=rss" target="_blank" rel="noopener">通常700円の定食が100円に　琉大生協、学生応援の「100円夕食」　沖縄セルラーも協力、12月11日まで(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 10:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/628d1b06ee59d68dbd2cd91466fbae5e778575a7?source=rss" target="_blank" rel="noopener">【沖縄の天気】12月9日から10日　沖縄本島地方・宮古島地方・八重山地方・大東島地方(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2a461c1e06ce58e63990390cc6a92843bfb7c305?source=rss" target="_blank" rel="noopener">［社説］SNS年齢確認　事業者は責務を果たせ(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 07:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b5def8a6beb2ce37c955b3dbf896d27cb836a1e6?source=rss" target="_blank" rel="noopener">嘉手納基地で夜間訓練　F15EXやF22など次々と離陸、最大98デシベル記録(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 22:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3414ee1b2c47b78b2decf68f94e832280ace9a94?source=rss" target="_blank" rel="noopener">那覇市牧志の建物火災が鎮火　空き家全焼、隣接建物も半焼　けが人なし(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 22:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4c9ed07489792927229ccbf1985ac8c9269576a7?source=rss" target="_blank" rel="noopener">那覇市の会社役員を逮捕　自宅で女性に性的暴行を加え、けがをさせた疑い(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 20:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1646424cd2ae5262392122de3b30294020608640?source=rss" target="_blank" rel="noopener">「いまさらAI?」　基礎学ぶオンライン講座　12月15日にKBC学園　無料受講生を募集(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 18:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0af7ba1e2a19dae26098f581849f23323ed6da2e?source=rss" target="_blank" rel="noopener">那覇・平和通り付近で火災　国際通り一時通行止め、午後7時過ぎに解除　バス路線で迂回やダイヤ乱れ【動画あり】(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 17:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2e69b5cf6ad8cb942acb7fbcb84f6d624e6f7d7e?source=rss" target="_blank" rel="noopener">［沖縄days］安治川部屋と交流会　沖縄・うるま市(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 13:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/348556dd892d33ab0a88484866bff3ad426df87c?source=rss" target="_blank" rel="noopener">「泡盛の女王」2027年6月末で一時休止へ 　背景に名称めぐる意見や応募状況(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 12:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/23a7949a1ec250b81339cb1f03b67b08d323f96c?source=rss" target="_blank" rel="noopener">オートバイが中央分離帯に衝突　29歳の会社員、搬送後に死亡　沖縄・嘉手納の国道58号(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 12:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/37fefb95a35cb7498d40d600e5f92dc5226667bb?source=rss" target="_blank" rel="noopener">浦添市の横断歩道で女性はね重傷　酒気帯び運転の疑いで63歳男逮捕「酒は抜けたと思った」(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 11:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fafd28f6a3b9cd9b497622d08524ce067e22590f?source=rss" target="_blank" rel="noopener">「みんな『やばい』と言っている」 米軍が新行動指針、静まり返る沖縄市ゲート通り(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 11:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f06e2f49b14e099055d5253fd4b1d08c502e533d?source=rss" target="_blank" rel="noopener">走った後はきれいに　NAHAマラソン後の一斉清掃　「県外ジョガーも参加してくれてありがたい」(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 10:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e20554ee97fbd4cc25dd2d7505ce06e4f730b1aa?source=rss" target="_blank" rel="noopener">那覇で12月の夏日が6日連続　1890年の観測開始以来初めて　午前8時50分に25度を観測(沖縄タイムス)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 09:51</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

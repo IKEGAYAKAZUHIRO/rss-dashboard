@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-12 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">埼玉新聞</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/saitama/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6b6183dfc032811cb37471e4660bd4592a6cdebd?source=rss" target="_blank" rel="noopener">恐怖…口論の末、ボンネットに男性乗せ230メートル走行　蛇行やブレーキで振り落とす　男性は追突され、逃げた相手の車を追いかけていた　殺人未遂の疑いで22歳の男逮捕、免許は取り消し中「殺意はなかった」(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 06:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8e7e856f9138ba0ea26033bc00dd36e3dfd3a66e?source=rss" target="_blank" rel="noopener">【チカン】埼玉で夕方の路上、女性が男に「良い服ですね」と声かけられ体触られる　30～40歳位、坊主頭で上下灰色ジャージ姿　県警が注意呼びかけ【防犯情報】(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 05:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/04a24d5072b6c14bd087bf9d6296b515c54163f8?source=rss" target="_blank" rel="noopener">【地震情報】最大震度4の地震　マグニチュードは5・0　浦河沖が震源　北海道、青森、岩手、宮城、秋田など揺れる(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 05:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/806de26065f9bc495a98b2d9275af82fd58df525?source=rss" target="_blank" rel="noopener">埼玉県障害者協議会、武蔵野銀行に感謝状を贈呈　長年にわたり障害者の社会参加を支援(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 16:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6fca517b4271f42f81e59b25b30e542ce01c200d?source=rss" target="_blank" rel="noopener">男性死亡…パン切り包丁で切られる　アパート隣人の男、襲った疑い…法廷で弁護士、無罪を主張「思いとどまれなかった」　嫌がらせを受けていると妄想か(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 13:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a5d419338050899f94e274aefa387caf624f4640?source=rss" target="_blank" rel="noopener">埼玉県職員、冬のボーナスは平均96万円　教員や警官など6万5154人に支給　前年同期より5万円以上増　支給総額は626億5993万円(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 12:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c40c66cad14ab973c8e5a9c58892f72bc10a1959?source=rss" target="_blank" rel="noopener">埼玉で絶景“10万球”イルミ始まる　高さ2・8メートルの“ヒツジ”出現、わらアートで巨大　あす12日イベントも開催へ(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 12:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/351c6f7007fc5b063b4a2b64de9e8bc3ba15463e?source=rss" target="_blank" rel="noopener">ショック…無職の女性、1350万円を失う　「大規模」と電話あり、信じて現金とカードを用意…袋に入れて公衆トイレに置いたら消える　女性が親族と警察署に行き詐欺発覚(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 11:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f419ccb8c82b3c051d7ae53f4189e5dd94545df5?source=rss" target="_blank" rel="noopener">客の女逮捕…親切そうにして犯行　ドラックストアで女性に「落ちますよ」と声かけ、ポシェットをリュックに入れてくれたが…財布が消える　防カメで特定、窃盗の疑い　女は常連客だった(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 11:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6d10068101471923f008461146010cd3693e2c79?source=rss" target="_blank" rel="noopener">あきれた19歳逮捕…女性保育士に重傷を負わせる　骨盤骨折で全治3カ月　車を運転していた19歳、女性をはねて救護しなかった疑い…防カメで特定され「免許取り消しになりたくなかった」(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 10:34</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fedb00731057004a471a0170f2094f543131a318?source=rss" target="_blank" rel="noopener">【連載】埼玉発・企業トップが語る成長戦略 サンライズ工業・物部哲郎社長〈後編〉　半導体やデータセンター向け好調、「1個から対応」で勝ち抜く　熱交換器OEMの雄　事業承継による拠点拡大にも意欲(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 09:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9d213a33c7cf48504f11313af121eaddb3962241?source=rss" target="_blank" rel="noopener">【危険動物】埼玉でクマ出没…キヤノン電子の工場敷地内で　さらにイノシシ6頭も目撃、周辺にコンビニや幼稚園(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 08:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a3c1011fe717a341b6f51bf79743cb741b3979f8?source=rss" target="_blank" rel="noopener">【不審者】埼玉で男児が額をはじかれる…対向から来た男が指で犯行　すれ違いざま、頬もはじかれる　やせ型の男、頭髪は頭頂部が薄め　県警が注意呼びかけ【防犯情報】(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 06:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e77918610254ec6ef5c9ab5f6f8992b048b11e30?source=rss" target="_blank" rel="noopener">香りの達人が提供…「最高峰」の洋酒が効いたフルーツケーキ　通が集う個性的なコーヒー店「リメナスコーヒー」　スイーツ目当てで訪れる客も多い、裏通りの一軒(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 14:33</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/16c846533e12d56b62aafae624ce25c565625432?source=rss" target="_blank" rel="noopener">暴力団幹部「行きません」…6店に用心棒代を要求、中止命令6件を受けていた　それでも“みかじめ料”を求める幹部へさらに命令「分かりました」(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 13:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/edb72a54c1ccead9ba43abbc2a4f7326c8dfbbf7?source=rss" target="_blank" rel="noopener">好評…今年は2種類　埼玉・八潮産の野菜を使用したパン、都内のホテルで数量限定で販売　来年2月末までを予定(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 13:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/59e5d7f21f30aaeb35d09434b6c9d9e9be6913bb?source=rss" target="_blank" rel="noopener">VTuber・春日部つくしさん　14日で「埼玉バーチャル観光大使」就任から5周年　多彩な活動で埼玉の魅力発信　目指すは魅力度ランキング1位「打倒・北海道！」(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 11:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c597cd631db7e0db7fbeca0e4f8fefcfe9f79d39?source=rss" target="_blank" rel="noopener">取り壊しも検討された築158年の蔵がよみがえる…クリスマスマーケットの会場に　本物のモミの木と北欧の古い家具で飾り付け　元家庭科教員の洋菓子研究家が再生、11日から3日間　入場無料(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 09:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ee2975acfa80659d6a803ec3ed846bd3b629b383?source=rss" target="_blank" rel="noopener">判決直前に懲戒免職…知人女性を刺したとされる2等陸曹　殺人未遂罪で起訴、初公判で認め拘禁刑13年を求刑された44歳　女性は出演予定のライブハウスが入るビルで、腹などに重傷(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 09:37</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/814f81622187ff9c84dcaf108dab2cf15a6c107b?source=rss" target="_blank" rel="noopener">【速報】東武東上線、東京メトロ・東急との直通運転を中止　小竹向原駅で安全確認　運休や遅れも(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 09:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/40f41277db5176f611383371601855b0dce88a1d?source=rss" target="_blank" rel="noopener">全国の「ワタナベ」姓、発祥の地は埼玉・鴻巣だった!?　地域の隠れた魅力スポット、独自の視点で巡る　覆面記者サイタマニアが復活…埼玉愛あふれるツアー、7年ぶり開催(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 09:19</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/db085c13e8c46a9e010a92afc10c55503f50c51d?source=rss" target="_blank" rel="noopener">許せない…夫死亡、妻「もっと一緒に、子を見守りたかった」　夫に車が衝突…運転手は奇声を上げる全裸男、法廷で「殺すつもりなかった」　弁護士「予想できない状況」　夫の母「なぜ息子なのか」(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 09:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/55be3d7f05bb49a32bec49e045c4b6991b0baebf?source=rss" target="_blank" rel="noopener">インフルエンザ流行警報、埼玉県が発令　1定点当たり37・59人、国の基準値超　昨年より1カ月遅く　特に中学生以下を中心に流行　保健所管内別での報告数、多い順に幸手保健所、鴻巣保健所、春日部保健所と続く(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 08:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4b08144e24beb25f2ebdb4b9bed356eb2abefd23?source=rss" target="_blank" rel="noopener">【速報】西武池袋線・西武有楽町線・豊島線で遅れや運休　東京メトロ小竹向原駅で安全確認(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 08:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c701887a39e26cb374dfe943b883d42f8e3347f8?source=rss" target="_blank" rel="noopener">帰宅途中の男性に悲劇…横断歩道で車にはねられる　信号のない夜の交差点　運転していた会社員47歳「酒を飲んで帰宅途中だった」、呼気から大量のアルコール　危険運転致傷の疑いで逮捕(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cb804985a5fcba169321291f5fc712ccf50931ba?source=rss" target="_blank" rel="noopener">男性、1億3400万円相当を失う…金塊4個、購入金額は1億2708万1500円　さらに現金700万円　自宅の郵便受けに入れると消える　電子マネーの購入も指示されコンビニへ→女性店員が不審に思い110番、被害が発覚(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 07:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f1f9006b98ef50278e509cf2a31613a84bdd0886?source=rss" target="_blank" rel="noopener">【チカン】埼玉で深夜の路上、女性が男に「電車内で足を踏みませんでしたか？」と声かけられ体触られる　50歳位、黒色のパーカーやキャップ帽、マスク姿　県警が注意呼びかけ【防犯情報】(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 07:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/274ab0d8f157bab84e2e0d83481c9f3d526cdd15?source=rss" target="_blank" rel="noopener">JR高崎線で人身事故　女性死亡…電車にはねられる　朝8時前に踏切で　最大95分遅れ、3万9千人に影響　周辺に住んでいた無職女性、身元判明(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 06:37</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/51a6b9607d629886783eeba4b5d3625224b90118?source=rss" target="_blank" rel="noopener">【自動車盗】埼玉の住宅敷地や集合住宅駐車場で普通自動車盗まれる　一晩で複数件被害　県警が注意呼びかけ【防犯情報】(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 05:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2a4be164461d0012bf343afd64fdae3523a67981?source=rss" target="_blank" rel="noopener">「長きにわたり街を見守り続けてくれた」　狭山市最後の火の見櫓が解体へ　半鐘で火災を伝えた70年の歴史に幕(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 20:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fbf4665d9e8f04c3749874921556a4e5b2d3ee50?source=rss" target="_blank" rel="noopener">福祉に使って…埼玉の町に3千万円届く　町は全額を福祉基金に積み立て、27年度の事業に　本人の意向、氏名など公表せず　町を気に入った男性、町政発展を願い寄付　町長「福祉の向上に役立てたい」(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 14:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/41133929e188d116fb533d7829371b531b037cc0?source=rss" target="_blank" rel="noopener">【速報】圏央道で渋滞　大型車が故障、通過に90分(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 12:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1f6d8f5d9fee81065bff4a41abf6c26ce23af957?source=rss" target="_blank" rel="noopener">ぜひ来て…大宮で福井の魅力を発信するベント　冬のグルメ、取りそろえる　新幹線で直送のセイコガニ30杯、12日に限定販売も　いいもの発掘フェア、20日まで(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 11:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1f208dd59fd15adfc88b5b5a57badd82c2bac9f3?source=rss" target="_blank" rel="noopener">免許更新、混雑緩和へ…埼玉の運転免許センターが予約制に　きょう午後1時から受け付け　来年2月9日以降の更新が対象、予約なしでも更新できるが待ち時間が長くなる可能性も(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 10:14</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/035324fb26659993ea86da4a6e089effc26518eb?source=rss" target="_blank" rel="noopener">駅はどこですか…女性に声かけ、スマホをひったくる　容疑で男2人を再逮捕　同じ日、別の女性にも犯行　ひったくりの実行役と回収役　犯行後、東武線の駅で接触していた(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 10:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/685d81a99ad54824548b53d88073ddf59a671e6f?source=rss" target="_blank" rel="noopener">警官が車に手をかけた瞬間…男が急発進、殺人未遂の疑いで現行犯逮捕　捜査車両など5台に衝突し停止　ポケットから覚醒剤も　整備工場でナンバープレートを盗んだ疑い「記憶にない」(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 09:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d5ee8f3631e6a5bcefe126f91fad758515a84a0d?source=rss" target="_blank" rel="noopener">【速報】圏央道で渋滞　通過に1時間(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 08:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/654159690e56c1deb268db9ae85fe4bb38339333?source=rss" target="_blank" rel="noopener">身に覚えがない…男を逮捕　空き家に放火した疑い　男が車で現場に来ていた…防カメ捜査などで判明　見分では自然発火する要素なく　「認めません」と容疑を否認する33歳(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 08:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/717936d6b9e432d0d779e4c3178ddb67a705aa2d?source=rss" target="_blank" rel="noopener">ショック…男性会社員、4550万円を失う　「あなたの情報が流出」と電話あり、信じて現金を引き出し…紙袋に入れて寺院のトイレに置いたら消える　相手が音信不通になり詐欺発覚(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 08:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c3cae42e2052a829a74998afc3866eea9b47e3dc?source=rss" target="_blank" rel="noopener">【速報】JR高崎線で人身事故、北上尾～上尾駅間　東京～高崎駅間の上下線で運転見合わせ(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 08:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/60bc1a3cee3d4351cd5622dc78330892a4769017?source=rss" target="_blank" rel="noopener">【速報】西武池袋線で人身事故、池袋～飯能駅間など運転見合わせ　振替輸送を実施(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 07:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3878582d3252b92f6bcc50848a85f8793869cf07?source=rss" target="_blank" rel="noopener">東武線で人身事故　男性死亡…電車にはねられる　夕方前の踏切で　最大96分の遅れ、1万6千人に影響　周辺に住んでいた男性、身元判明した(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 06:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/963e8f01a66c479bae7f05d1eb9556d4ffd02fa8?source=rss" target="_blank" rel="noopener">【追記あり】埼玉の病院に銃のようなもの持った男、ドア蹴り軽自動車で逃走　30～40歳位、体格太め、上下迷彩柄の服にサングラス　県警が注意呼びかけ【防犯情報】(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 05:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/307b75f944c3d3c599319f30bf188a181200d254?source=rss" target="_blank" rel="noopener">【速報】川口JCTが通行止め　横転した大型車を建て直し中(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 20:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b4a3507b91c75e7f5f4871005c1485a7c46f0213?source=rss" target="_blank" rel="noopener">埼玉版ドンペンのフィギュア誕生…頭に草加せんべい、背中にネギ　投票者「ドンネギがかわいい」　県内のドン・キホーテで8日から数量限定、1体2749円(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 11:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1d12e161941d8b68beadbeea28713ef994f2a48f?source=rss" target="_blank" rel="noopener">懲戒処分…部下が精神疾患に　2等陸佐が日常的に大声を出し威圧的な指導　約半年にわたり複数の部下に精神的苦痛　匿名隊員の通報で発覚、停職2カ月　53歳「指導の一環でやった」(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 10:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b200096a1b13882074b040f34d4b5a6ce9b60104?source=rss" target="_blank" rel="noopener">【連載】埼玉発・企業トップが語る成長戦略 サンライズ工業・物部哲郎社長〈前編〉 年間休日120日・定年延長・第3の賞与　新社長が断行した「社員オーナーシップ」改革(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 09:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/05ead6cc7813b545c2a171e5d719b2bc6ed12200?source=rss" target="_blank" rel="noopener">隣人男性死亡…首をパン切り包丁で複数回切られる　住人がエアコンを遠隔操作していると妄想か　殺人の罪に問われた63歳、初公判で「間違いありません」　弁護側は心神喪失で無罪を主張(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 09:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/73c60841160d2ab43d2e6702a6add6c52948298e?source=rss" target="_blank" rel="noopener">深夜の「ごめんください」…住宅を訪れた89歳女性、警察が保護　署のソファで寝ていたが朝に応答なく死亡　けがなく体調不良も確認できず　1人暮らしか、埼玉県警が対応を調査(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 08:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3b4a4437d994722450e87730888b8e574c6f041c?source=rss" target="_blank" rel="noopener">カモ猟の男性に散弾…顔や左脇腹など数カ所にけが　朝の用水路で何が　仲間の男性3人と狩猟中だった会社員60歳　猟銃の弾が当たったか、警察が原因を調べる(埼玉新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 08:15</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-12 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">食品新聞</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/shokuhin/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f824a9df3368df86dfb1cc7a7075969a6358a1fb?source=rss" target="_blank" rel="noopener">中部エリア食品スーパー 「毎日安い」で集客狙う 広がるEDLP・EDRP(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 21:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b02cf619301ce7c984d589b97b19f6774a3ab542?source=rss" target="_blank" rel="noopener">ローソン 年末商戦は「メリハリ」重視 ゴディバ協業で特別感を提案(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 21:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bae0d510291a94c1bcb3672ea15c643e914323e6?source=rss" target="_blank" rel="noopener">「明治ミルクチョコレート」のイラスト施された「茶色い山手線」が運航開始　101周年と100周年を記念したコラボレーション(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 15:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e5e140e460fb7e3873055f31493d5559d3825df8?source=rss" target="_blank" rel="noopener">大学入試や実社会で求められる非認知能力をコーヒーで磨く　キーコーヒーが佼成学園女子中学高等学校でハンドドリップを指南(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 12:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3f59d7150149a5bda706ae7e7457cbd9ac35c5b6?source=rss" target="_blank" rel="noopener">ロッテ、推し色ケーキなどを簡単に手作りできるキット発売　体験の提供に重き　専用道具付き・少ない工程・電子レンジ対応が特徴(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 13:29</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f4906c9973c7d1934839ad79a41f53863325fa1b?source=rss" target="_blank" rel="noopener">子どもの食事、親7割が悩み 完食より「おいしく食べる」重視 ダノンジャパン調査(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 21:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/955e47f4dcf050a322c39ba8d6e09f44299c38ea?source=rss" target="_blank" rel="noopener">水産4社合同 海岸クリーンアップ活動 プラごみなど176kg拾う(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 21:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b1a1e7fddb5389e7dc462575fff2764a46095071?source=rss" target="_blank" rel="noopener">近畿小売業界 域外の出店攻勢続く 地元勢の優劣鮮明に(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 21:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9bc158dcf76f6d5968e92d7467b8d21755aa312a?source=rss" target="_blank" rel="noopener">日本うま味調味料協会 正井新会長「守りより攻めの活動を」 他業界、外食・加工ユーザーとの連携も(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 21:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6922a3e881d435335a19228f357a9a44c2a7b8a0?source=rss" target="_blank" rel="noopener">ターゲットは30代　サントリーの新ウイスキー「gate」　瓶へステップアップ促す一本(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 18:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/508f67b6c825011c122841b337526619b9df3923?source=rss" target="_blank" rel="noopener">ファミリーマート スタッフ発案のご当地パン9品 応募過去最多、地域限定で発売(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 21:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b6ceb47c5dd9ca2482476120f740e3f9a4054ae8?source=rss" target="_blank" rel="noopener">明治、板チョコを直接包む紙包材　約5年の共創で開発　「明治ミルクチョコレート」記念商品に初採用して社会実装開始(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 19:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/785a4b516f1f9b1c66172439d3700d8bf2ebb34e?source=rss" target="_blank" rel="noopener">即席麺アイデア料理競う ジビエ・地場野菜でおいしく インスタントラーメン小学生レシピコンクール全国大会(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 08:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9d5fd8ad43a95f444a06eef762b29647a0d388bc?source=rss" target="_blank" rel="noopener">明治ホールディングス 免疫細胞の連携を確認(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 08:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1fa493a0be2fca13563e1deecf4944f7b82c6b02?source=rss" target="_blank" rel="noopener">ファミリーマート 飲料補充ロボ本格導入 作業時間を7割削減(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 08:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/501b162eecd05189eede368df5cf85faa0c8b236?source=rss" target="_blank" rel="noopener">ヤヨイサンフーズ カンボジア小学校支援 文具など寄贈、現地交流も(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 08:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/769f1e4fa01d195f6a2e261b186da49e8e4c53b4?source=rss" target="_blank" rel="noopener">明治 健康な食事に新たな3視点 乳製品など組み合わせ提案(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 08:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1abb532108f0260eb52e077455db4a351aacd7a3?source=rss" target="_blank" rel="noopener">味の素・オレンジページ 国内最大級「ジュニア料理選手権」 中学生、高校生が家庭料理の腕前競う(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 08:38</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/204950b34c7f65b6d96f03d533884562ece6226c?source=rss" target="_blank" rel="noopener">カルビー、就活生限定ファンミーティング初開催　36種類の商品取り揃え大盤振る舞い　「選考の場ではない」対話通じて楽しさ伝達(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 10:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/14691ef16c234b4a0587cb9eceb819499a74f3f6?source=rss" target="_blank" rel="noopener">ネスレ日本、サンタ型「キットカット」で手軽にクリスマス気分を楽しめること訴求　クリスマスマーケットに初出店(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-06 21:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8273823971bdbdb6019698201251d4395cffdfb5?source=rss" target="_blank" rel="noopener">単なる粉末スープではない　「じっくりコトコト」唯一無二の濃厚なとろみを実現する独自技術に迫る(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-06 18:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4c6c7fe4ae782f4356e4f620674e3e392b6ce0ba?source=rss" target="_blank" rel="noopener">夜、真っ暗だったエリアが「コカ･コーラ」で人流活発化　外食盛り上げ施策で沖縄・平和通りの複合商業施設に若者や外国人が集う(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-06 13:29</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5d1a47dce24f92b2edcdf6c7f04c8b664d1cfaa5?source=rss" target="_blank" rel="noopener">三幸製菓、北米市場に挑戦　現地法人立ち上げスナックブランド「PeaTos」を基盤に米国向け商品開発を加速(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 19:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5cb15a1efc4702a8d4060099b9d558ef7ef76945?source=rss" target="_blank" rel="noopener">コーヒーギフトのAGFが考えるギフト市場の次なる一手　新たな「贈る機会」獲得へ(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 18:14</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3c335b4b994c025e7721ebef7c429794bfecf8f4?source=rss" target="_blank" rel="noopener">明治、チョコレート市場でシェア拡大しトップの地位強固に　牽引役は「チョコレート効果」と「明治ミルクチョコレート」(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/15e2268f1401bb48aad85570c614187ef06b61a5?source=rss" target="_blank" rel="noopener">「茅乃舎だし」の焼きあごや「椒房庵」のスケトウダラの卵に留まらない食資源に着目　北海道産農作物を強化　久原本家グループ(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 17:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/850a8a3594be837e25bb1090152b4261bc123cb9?source=rss" target="_blank" rel="noopener">カバヤ食品「タフグミ」100億円突破　3年連続でグミ市場単品売上金額No.1　主力製品に強固な支持基盤　圧倒的に高いリピート率(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 16:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7a0a66455f7609c7a86c5e1e322ebe1c70f9b5f7?source=rss" target="_blank" rel="noopener">紀文食品 代表取締役社長 國松浩氏 営業経験活かし提案力を強化 “総合食品グループ”を目指す(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 10:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/30c4d016b453963b0d9b721013c46232d92feffd?source=rss" target="_blank" rel="noopener">味噌・醤油、緑茶 販路求め海外へ 和食ブームだがハラルなど課題も(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 10:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4f56c0ff2f3d818d3ed260e26166213930954e6d?source=rss" target="_blank" rel="noopener">国分グループ本社 第二本社ビル竣工 オフィスを順次移転(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 10:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8eb8af3671235e2f2c4bd18a0958551d558af40f?source=rss" target="_blank" rel="noopener">味の素 「プロテインスープ」累計600万食 いつもの1杯のスープで健康に(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 10:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a4be0293753cdccb5a0ec0baa626ee7f0b28a74a?source=rss" target="_blank" rel="noopener">キリン、香りを楽しむフランス流の紅茶文化に注目した「午後の紅茶」新商品　老舗紅茶ブランド「DAMMANN FRÈRES」とコラボ(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 10:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5cfa9178404f7808a3feee868afb2c897c2e1bce?source=rss" target="_blank" rel="noopener">いなばペットフード ウクライナの犬猫支援 「ちゅ～る」累計100万食を送付(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 10:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a589b27a67a6ae2cb2f1669b06397d167c94e480?source=rss" target="_blank" rel="noopener">清酒「吉乃川　厳選辛口」 輸出取りやめ国内限定に 「新潟・長岡で育った手ごろでおいしい原点の酒」(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 13:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5fede0cb7f79d75882de6da62cc1ecb47a5c7c50?source=rss" target="_blank" rel="noopener">ローストビーフをもっと気軽に　田崎真也氏おすすめの食べ方PR　伊藤ハム米久HDが新橋でイベント(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 10:33</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/23dc9ed7306eca221d0211f696cbcfd40596c5d1?source=rss" target="_blank" rel="noopener">岩塚製菓が加工用もち米生産者と初の交流会　槇大介社長「まずは顔を合わせてゆっくりお話しする場をつくりたかった」(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 07:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2c7ae217df2f3e190cbe03fa91217715ac80e247?source=rss" target="_blank" rel="noopener">パン粉 早期に価格改定を 副原料や人件費も上昇 西日本パン粉組合が臨時総会(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 15:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5ca4ca6134d6c42d2ad81fd1516e0acc8a100d33?source=rss" target="_blank" rel="noopener">オタフクソース 需要高まる紙パック 充填ラインを刷新(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 15:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c52dc14c9434702e6481868f368dd44918f2f53d?source=rss" target="_blank" rel="noopener">第42回「日清食品カップ」 全国から小学生アスリート 安藤スポーツ・食文化振興財団(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 15:19</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9cb0d81ec388cab193d48a26c7ea9e78bcac80ae?source=rss" target="_blank" rel="noopener">神明 丹波篠山市とコラボ企画 「農都のめぐみ米」や特産品をPR(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 15:19</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c9f0e65bcd78a05ad4ef840e03cb60aeafb43f30?source=rss" target="_blank" rel="noopener">東洋水産「スマイル“フード”プロジェクト」 東北6県の高校生がレシピ競う 優勝は岩手「早池峰菜の卵スープ」(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 15:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4394fd3ac4dd5f5ba060fa74cfb2bec562bacf48?source=rss" target="_blank" rel="noopener">加藤産業 「新しい領域にチャレンジ」 加友会で加藤社長(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 15:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ddda82e47ea995ea98a1840e5b4f65d9cffe685b?source=rss" target="_blank" rel="noopener">京都生協 食品残渣でさつまいも リサイクル率65％超える(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 15:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/683edb01076b58b4d32d0929607cb8dcffc55c72?source=rss" target="_blank" rel="noopener">キユーピー 新社長に北川上席執行役員 「未来に向けた成長軌道切り開く」(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 15:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ff89d9c23b0aac99ba7c7eac027f802f0da31c50?source=rss" target="_blank" rel="noopener">日東ベスト 外食・病院・施設に注力 市販好調、品ぞろえ強化(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 15:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3dad5894a09fc70f9666d8323983cc6a27b224e0?source=rss" target="_blank" rel="noopener">マルコメ「液みそ」累計出荷数1億2000万本突破(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 15:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/27265d6f2aecda0866f17264bbb228779f8d3881?source=rss" target="_blank" rel="noopener">高砂香料工業 代表取締役社長 水野直樹氏 収益性改善と海外事業拡大を 鎌倉に新研究所、中国に新工場(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 15:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/eeec78b28b13db8b943bf586f2d47559b5ad0b1a?source=rss" target="_blank" rel="noopener">「ヱビスビール」8割超が認知も… 買うのは「年1」半数　特別な日以外も飲んで　サッポロが新戦略(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 18:38</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9aaf6952930772f51e7c7a1c045d918f289ec1e1?source=rss" target="_blank" rel="noopener">コカ･コーラ、サンゴ礁生態系を破壊する赤土流出の防止や森林保全を推進　沖縄県国頭村と連携協定　水源涵養＋課題対応へと昇華(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 17:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/01b6021cefb5885463593b1039130863279cd6e6?source=rss" target="_blank" rel="noopener">味の素冷凍食品 2月に家庭用10品値上げ 「ザ★から揚げ」など(食品新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 12:52</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

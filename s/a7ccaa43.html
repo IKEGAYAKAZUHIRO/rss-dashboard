@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-12 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">南海日日新聞</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/nankainn/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/091169f2fda486477ac84c6df0e2fac6ba22cc19?source=rss" target="_blank" rel="noopener">黒糖焼酎の新ブランド設立　奄美大島３蔵元　新たな市場、ファン獲得へ(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 11:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4d89aa55653c40fbc90af9a1e276f06196140505?source=rss" target="_blank" rel="noopener">歌と踊りで笑顔の輪　龍郷町秋名と宇検村の女性たちが交流会(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 11:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d12b470413a968364494d9b724b2cb053fe9cf00?source=rss" target="_blank" rel="noopener">奄美市と志學館大が包括連携協定　地域振興、人材育成を推進(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 11:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9ca94df5b7c7fff823df1e0eebb6e7d2e7c429f3?source=rss" target="_blank" rel="noopener">ドローン操縦を体験　多面的な活用の可能性探る　奄美情報処理専門学校(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 11:49</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bf9ac70196a6227974118e2fb861c6fb16a17dbe?source=rss" target="_blank" rel="noopener">「いかのおすし」壁画をリニューアル　沖永良部署　防犯への意識高める(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ec376074f697e2d8e7c385cc2b7ab4c703e048f1?source=rss" target="_blank" rel="noopener">秋名小が２年連続学校賞　同小職員２人も大賞に  龍郷町短歌俳句川柳コン(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/85e9ce6fcfcd347569b8cd56776b6f0dff379dfa?source=rss" target="_blank" rel="noopener">脚本なき復活劇、本編は〝こっから〟　県初Ⅴの大高演劇同好会　九州大会事前公演(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2aebe38eb5cf1570857c1eaf8b88af76df7357de?source=rss" target="_blank" rel="noopener">黒糖の製造技術継承へ　食文化生かした実証ツアー　奄美大島(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/94baf204df1ffad0fde2159e49905a588904b459?source=rss" target="_blank" rel="noopener">与論島のサンゴ、回復傾向　台風による海水温低下が要因　茶花沖でリーフチェック(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 11:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9e055511c961802f5c172ac8928d54ee1912f2b3?source=rss" target="_blank" rel="noopener">保全と活用の在り方探る　枝手久島で散策ツアー開催　宇検村(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 11:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3a8ce81a6b64d7af2674512a775c84846f8abd2f?source=rss" target="_blank" rel="noopener">武さん（和泊町）陸上２種目で金メダル　全国障害者スポーツ大会(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 11:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8af5db948aaf3b3b162cd54e0e1c0e5c6c3df968?source=rss" target="_blank" rel="noopener">奄美市に化粧まわし寄贈　千賀ノ浦親方（里山）　出身地の体育館に展示(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 11:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dde34f638abf4f4f871279fa5663b6f556f2c3a0?source=rss" target="_blank" rel="noopener">マコモでしめ縄作り　奄美手熟師会が子ども講習会　奄美市(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 13:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/92490efb7fbecd0ab76dda6afc1ea581744c69bb?source=rss" target="_blank" rel="noopener">名瀬で全国１位の２９・２度　奄美群島７地点で１２月の観測史上最高更新　(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 13:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e34f9f87c9535c1c678ea93cc91803811547c6aa?source=rss" target="_blank" rel="noopener">収穫シーズン到来　津之輝、生産量減も高品質　奄美大島(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 13:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d8290e1a2b73901feb2331011a04793e86a6c75c?source=rss" target="_blank" rel="noopener">地場産野菜や水産物が人気　地産地消推進イベント「笠利まるしぇ」　奄美市笠利町(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 12:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/265681e90c1abb5b82bfe0963dc7efda4cda77cb?source=rss" target="_blank" rel="noopener">奄美の２団体表彰　鹿児島県図書館大会　子どもの読書活動など推進(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 12:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1e6d3a93b5a95f4f45edd9e6d65b1e295344442f?source=rss" target="_blank" rel="noopener">見慣れた街並みから新たな発見　古い写真手掛かりに古仁屋市街地を探検　瀬戸内町(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 12:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ea63055886491ec7386215917ce42f95fc4de974?source=rss" target="_blank" rel="noopener">マグロ解体ショーにぎわう　食と農林漁業の祭典　徳之島町(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 12:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/642aceac246f352036e1b05bc2c0b32583746561?source=rss" target="_blank" rel="noopener">住用の魅力、改めて共有　環境文化ワークショップ　人と自然の営みや文化考察　奄美市(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-06 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5b0956a94272329077ab723bdbc660ebf1c8c24f?source=rss" target="_blank" rel="noopener">作る喜び実感　ロケット工作に挑戦　体験教室に１００人参加　和泊町(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-06 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e3f3bb7597a1c85449568b4febbeaa012534a394?source=rss" target="_blank" rel="noopener">エラブユリでつながる　横浜で育成キャンペーン　和泊町、球根を無料配布(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-06 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/af26c5e9b06a34149982f25e73c746327c1950ae?source=rss" target="_blank" rel="noopener">水の恵みに感謝　知名町黒貫で水神祭　沖永良部島(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fa56fad7c813dbb1667c854b50c634e6b7cb5390?source=rss" target="_blank" rel="noopener">ワニグチモダマ開花　沖永良部島知名町　誤って刈られた株も(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3c45aa4bf989fd173e5f0e55e8a8c4c0b855913c?source=rss" target="_blank" rel="noopener">安全に賢く使おう　奄美市がスマホ講習(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2a33962e57bd91b2e3bba9475590c88e90ccd3cf?source=rss" target="_blank" rel="noopener">瀬戸内ＬＣが６０周年　今後も地域に根差した活動を　瀬戸内町(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 10:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/605eeb3f78303bb0fc75e902974725c3a770cb24?source=rss" target="_blank" rel="noopener">ヒギャ節の響き堪能　上原さんがシマ唄の会　加計呂麻島「小規模多機能ホームおやこ」(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 11:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e5fa4a3104e0d76f5e304c7ac9b7c4dbf3f2b4c3?source=rss" target="_blank" rel="noopener">船内でバリアフリー講習会　乗務員ら高齢者疑似体験　鹿児島新港(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 11:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c87c0667a6bc84ea94932b4c74ac542111a297f4?source=rss" target="_blank" rel="noopener">米軍統治下時代を深掘り　児童がオンラインで学ぶ　名瀬小など島内外２０校(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 11:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/901d3c8bfbab8997459d741d060e1f9715a3c42b?source=rss" target="_blank" rel="noopener">まちの未来語ろう　市議が高校生と意見交換　奄美市(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 11:47</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e284d4b5e83794a8a3a0fbce09bd6ac4c2d38eab?source=rss" target="_blank" rel="noopener">自然、音楽、交流楽しむ　奄美市住用町で結ノ島ＣＡＭＰ(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4d6ecfe06a63820f77ac209615d733f959c5469c?source=rss" target="_blank" rel="noopener">消防車乗車や消火体験　徳之島３町防災フェスタ(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/44cc48a3b7b6b8a14a4c8215838f1f3b8464e2a4?source=rss" target="_blank" rel="noopener">急速凍結「冷凍柵」の活用探る　沖永良部島　地魚消費拡大へ意見交換会(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dc031d2be4dd5bb1a33061007dc81e8a1ca7e890?source=rss" target="_blank" rel="noopener">子どものＳＯＳへの対応学ぶ　奄美市　小中学校教諭らが研修会(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 10:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fa0712f418e303941dfcffabd9492cbcf6d6483f?source=rss" target="_blank" rel="noopener">里海斗（奄美市笠利町出身）角界入り　「番付上げ結果で恩返し」　立浪部屋、１月に初土俵(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 11:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/699e368d8625799dcc9212fb113347bd5b2d2c41?source=rss" target="_blank" rel="noopener">養豚の放牧場などを見学　「アグリキッズ探検隊」　奄美市(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 11:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/11141f894f3faaf9eb7bdee6cfdba5d8d1535715?source=rss" target="_blank" rel="noopener">南栄糖業、製糖スタート　生産量８万３６９２トン見込む　沖永良部島(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 11:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/af8884a1f37c8b4cff0b2a590d6d0bbe12da6bfc?source=rss" target="_blank" rel="noopener">島一周サイクリングを満喫　トレイルコースの５６キロ　沖永良部(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 11:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cb7d3ee9b1a6e5889826ba1cd5c8e21a75b90e78?source=rss" target="_blank" rel="noopener">パートナーシップ制度開始　天城町　奄美の自治体では初導入(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/71d1e18f7982e900ff200eecbdf323f94c3a9737?source=rss" target="_blank" rel="noopener">人生の終末期考える機会に　瀬戸内町　へき地診療所で「あれこれ横丁」(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8f7deb2a3187db5e6a7c895d0f8ba76c65a22af6?source=rss" target="_blank" rel="noopener">ソテツ被害の拡大防げ　伊仙町でシロカイガラムシ勉強会　徳之島(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e9b3f2636d51bd0d1153c54a24422adbd59ebf65?source=rss" target="_blank" rel="noopener">鹿児島県高校演劇祭で最優秀賞　大島高の同好会　奄美市で九州大会事前公演計画(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/04939d9af942d44dd9af4d133440a6e3c71f1194?source=rss" target="_blank" rel="noopener">島野菜の魅力に触れる　親子ら収穫、調理体験　奄美大島(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/90275d1eed6558d91824153022c4107583232469?source=rss" target="_blank" rel="noopener">最新の研究成果を住民に報告　　シンポ「中世喜界島研究の最前線」　専門家６人が講演(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8d5fe3d0083f48daca2ce68792f43bd9fa60f8dc?source=rss" target="_blank" rel="noopener">自然保護の意識高める　子ども世界自然遺産講座　奄美市で研修成果を発表(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7fc7d399aaa4a8c61fb105aab12b6d09ce2c8703?source=rss" target="_blank" rel="noopener">秋の与論路満喫　ヨロンマラソン９１３人出走　島民らが熱い声援送る(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bf63da2fd2746ab3cb39f0b25ad9a4708d636d0a?source=rss" target="_blank" rel="noopener">節目祝い決意新た　奄美大島ＬＣ６０周年記念式典　奄美市名瀬(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/403bcc3c024c14e7865cfe367d26d5f122e20a9d?source=rss" target="_blank" rel="noopener">文化保護の理解深める　「第５回長田須磨シンポジウム」　大和村(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/769e37e7b23eaedd9641878a02115d18613a3703?source=rss" target="_blank" rel="noopener">「ワンヘルス」の島へ　人と動物の共生目指す　医療、福祉、獣医の連携提唱　県国保地域医療学会(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2d866a5de8dcb1be65fe26f8d451da2ba945d32d?source=rss" target="_blank" rel="noopener">沖永良部島最古の土器発見　前窪洞穴遺跡調査報告　知名町教委　約９４００年前(南海日日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 13:00</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

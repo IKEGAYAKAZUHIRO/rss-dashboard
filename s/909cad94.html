@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-12 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">電波新聞デジタル</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/dempad/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d2a16cf4a30cae6f83adb59eed02d1eb19fbb1a4?source=rss" target="_blank" rel="noopener">ノジマ傘下の「KADENOVA」が1日始動　日立家電事業を継承(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 19:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5908c905c3e2de4e0eb3ce2837a342b24e5f244b?source=rss" target="_blank" rel="noopener">半導体製造装置用部材に2065億円投資、AI需要に対応　日米マレーシアで生産能力7割増強　NGK(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 13:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c84a77a5820176c7820af599a03d1a271b31b884?source=rss" target="_blank" rel="noopener">エディオン、滋賀・近江八幡市で移転オープン　売り場2倍に、おもちゃの取り扱い開始(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 13:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6f12c61d88a54fae293ed4a6cf09fdd7d5b95b72?source=rss" target="_blank" rel="noopener">ヨドバシのCMソング、山手線の発車メロディーに　新宿・秋葉原駅で採用(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 11:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/784bf62b25f8585fadca381aa976b39f504191f9?source=rss" target="_blank" rel="noopener">奈良・生駒市に初出店　エディオン新店が20日開店、おもちゃ・リフォーム充実でファミリー層取り込みへ(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 14:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2b924ad8bd46a14fcd67551d9dcb20cc3e354e60?source=rss" target="_blank" rel="noopener">1900人が列、ワンフロアで回遊性向上　エディオン塚口店、建て替えオープン(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-13 22:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6ce989872416b9a379427df4a69f6850399fcb7c?source=rss" target="_blank" rel="noopener">北陸電気工業、TOBにより米ベインキャピタル傘下に(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-10 20:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7a9a6ecc6a184c36ced81ff5eefc01c1e8b2dd3a?source=rss" target="_blank" rel="noopener">家電量販店5社、4～9月期は全社増収増益　エアコン特需で粗利益改善、通期予想の上方修正も(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-09 17:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/55853ec327d1b46b2db609b88dfd65214cc1bc35?source=rss" target="_blank" rel="noopener">ヤマダデンキ、広島に大型店6日開店　1.2万㎡の売り場生かし「家電の街・広島」創出へ(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-05 20:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/be5f8fef4fb8c29ef526a6bbbfe3fa0e260917a0?source=rss" target="_blank" rel="noopener">半導体製造装置向け部材の生産能力7割増へ　26年度比、710億円投資　TOTO(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-30 19:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6eaf6d40001106f95231b2186081839c92ed06e7?source=rss" target="_blank" rel="noopener">ケーズデンキ、山口市に初出店　1.5万アイテムで差別化(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-30 18:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/968b7d226f91ad8d58b057e7fe53d9765c0eef51?source=rss" target="_blank" rel="noopener">富士通、MONAKAを11月販売開始へ　フィジカルAI・量子も事業化急ぐ(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-29 18:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a188da3fac17d19a7df3aa66d9b0b5a38505039a?source=rss" target="_blank" rel="noopener">富士通、セキュリティー商談が倍増　相次ぐサイバー攻撃で受注規模は約1.5倍に(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-29 18:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/39845a7019284b8696b9559baf7f10721febf8cb?source=rss" target="_blank" rel="noopener">NEC、委託先へのサイバー攻撃による顧客被害を謝罪(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-28 21:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bbd692e5a4dac5713f1ff00ea2db8426cf650ca0?source=rss" target="_blank" rel="noopener">富士フイルム、タッチパネル搭載「チェキ」新製品　デジアナ融合で男性ユーザー開拓へ(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-27 15:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ef2c779fb8e78f322639448802ab02db9b1ab4ec?source=rss" target="_blank" rel="noopener">「親会社のコミットで成長」　三菱電機モビリティに鴻海出資、相乗効果で30年度売上高1兆円へ(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-19 15:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/22a70e2837f8c0351f24863deee72235f6f63ed4?source=rss" target="_blank" rel="noopener">三菱電機、鴻海に自動車機器子会社の株式50％を譲渡　譲渡額1150億円(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-16 21:19</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1cd524ef405586fa7774fc85869a5295f476af6d?source=rss" target="_blank" rel="noopener">IPA、不正アクセス特別相談窓口を開設　個人情報漏えい相次ぐ　初動対応を支援(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-16 16:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1eb68d21b122a68af52ec9c6e03ceee6be60f41e?source=rss" target="_blank" rel="noopener">4～9月企業倒産、13年ぶり高水準　人手不足が過去最多(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-08 14:44</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3873f2d8b8d65909bf03d375476b2d66c8db036b?source=rss" target="_blank" rel="noopener">東芝、重要インフラに迫るサイバー脅威に備え　全社横断組織で対策を一貫支援(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-07 19:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7a94030a349b7778a673ed19108e42f604e6936b?source=rss" target="_blank" rel="noopener">「企業としての原点に立ち戻る」　ニデック新社長の戒田氏　再生を決意語る(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-01 20:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/15b722a2abaa46a8dd09b3576db1fee23b8a4c52?source=rss" target="_blank" rel="noopener">ニデック、6321億円減損が前社長交代の一因　家電・車載を成長領域へ転換(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-01 20:47</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f65094e54b7b82f7681f16dd3c96ead9e39c6f12?source=rss" target="_blank" rel="noopener">NEC、ソリューションイノベータとの統合初日に内定式　「新生NEC第1期生」約1000人が交流(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-10-01 16:28</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2f6728c7a1c64f3c7470c43367ad7c040ed87752?source=rss" target="_blank" rel="noopener">「AIで生む時間をどう価値に変えるか」　三菱総研、企業に仕事再設計を提言(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-09-20 18:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4b45c081a1edd3ed7eae4b632a88a40b4ab27e88?source=rss" target="_blank" rel="noopener">ケーズデンキ、奈良・桜井市に新店　開店前に200人、現金値引きで差別化(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-09-18 15:38</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/261ffd8bdb95d07896a6679d480771b1f39f76c3?source=rss" target="_blank" rel="noopener">「ドミナント戦略を加速」　コジマ、埼玉・川口に新店　来店記念品、15分で終了(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-09-17 16:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c1f1f1841d429b07ea4ef3200758e5c61f3bb688?source=rss" target="_blank" rel="noopener">ヨドバシカメラ、名古屋新店公開　16日開業、駅直結で集客(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-09-15 17:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a360e1b6e8e4db3cea61ba31edb796e592d16afa?source=rss" target="_blank" rel="noopener">ヤマダ、三重・津市に大型店　開店前に700人(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-09-11 16:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/85e302f8784f792e83ff64a935015cdd1c30a267?source=rss" target="_blank" rel="noopener">ヨドバシカメラ、東京・池袋の大型店に酒類専門売り場　19日オープン(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-09-10 15:19</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b2545a6eb3ef3127aceaa5920eba8bb13b3c7930?source=rss" target="_blank" rel="noopener">ビックカメラ有楽町店が25周年　秋保社長「オープンで会社成長」(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-09-04 18:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/36b2c4d56f88d87472642233b1c5f9c588686f59?source=rss" target="_blank" rel="noopener">ヨドバシ、名古屋駅直結名鉄ビルの新店　16日オープン(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-09-04 15:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/619da3ade7458b3fce959ff41a996afdb3fd3c32?source=rss" target="_blank" rel="noopener">NECと三菱重工、防衛分野で提携　作戦計画・指揮統制などで連携　データ・AI主権の確立目指す(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-09-02 17:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1ab62fcaf4ab7fa4dd2ef65162f69cb94cae761f?source=rss" target="_blank" rel="noopener">開店前に3500人　ビックカメラ、埼玉・浦和の新店オープン(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-08-29 13:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/21361877442dfbb0dc3fb74bde7c868d07bf6774?source=rss" target="_blank" rel="noopener">「カデレンジャー」で来店促進　「街の電器屋さん」魅力発信プロジェクト始動へ(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-08-28 16:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bdb317f3136825f5ccb0e09788efd84b5572179e?source=rss" target="_blank" rel="noopener">ビックカメラ、埼玉・浦和に29日新店　年商80億円めざす(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-08-27 16:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3696f93da002623d46b434e40d27dc624c6069cf?source=rss" target="_blank" rel="noopener">富士通、米GA-ASIと無人機で協業検討　「MQ-9B」の国内整備・運用体制構築へ　将来の技術連携も視野(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-08-27 14:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/56a870e8b0635384050dbb388a59e26555820abb?source=rss" target="_blank" rel="noopener">内田洋行と福井大、教育モデル共創　学習環境・データ・評価を一体化(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-08-26 17:29</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/970784ae8d5ffa8e8e339d1a32ab89ed43549800?source=rss" target="_blank" rel="noopener">白物家電出荷額、7月は11カ月連続増　エアコン、7カ月連続2桁増　JEMA(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-08-26 14:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bc6c4af5c24c5b6e77233bfe67f9e723d9c5d3dc?source=rss" target="_blank" rel="noopener">NGK、CO₂回収設備で実証　米社と協業、排ガス用セラミックス活用へ(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-08-25 15:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8556e14aab2484fed8019c7f476999d8718d44ad?source=rss" target="_blank" rel="noopener">三菱電機、過去最大2000億円で米社買収　エネルギー最適化ソリューションを強化(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-08-20 19:44</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c1ccd7a5dcf6b93e48d3c6620caa47c05680b032?source=rss" target="_blank" rel="noopener">米ラムリサーチ、AI需要に対応　研究開発体制の強化へ 総額30億ドル投資(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-08-19 16:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c76ba60006976c544dea174997057efcff1b21a1?source=rss" target="_blank" rel="noopener">コジマ、福島・伊達のイオンモールに出店　26年下期開業(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-08-17 17:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c2e739c17a08c65f140e7db6eb5cdb536d70e25d?source=rss" target="_blank" rel="noopener">生成AIが変えた「災害時のデマ」　拡散手口が多様化　問われる情報リテラシー(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-08-16 22:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2f3848fccd4a29deac57b0ea0e03cb9bfa9c32ef?source=rss" target="_blank" rel="noopener">7月の電機倒産、2カ月ぶり前年増　負債総額は8割減(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-08-12 16:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fa4ef882cdc6e9b7df8982ab371f13db29d03275?source=rss" target="_blank" rel="noopener">全国企業倒産、7月は13年ぶり高水準　物価高・人手不足倒産が加速(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-08-10 13:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/84fe881d45a67dabf254cb2d0048d5712b532bb4?source=rss" target="_blank" rel="noopener">肌分析AIで佼成学園高校の生徒が頂点　第2回「U18 AIチャンピオンシップ」　デジタル相が奨励賞授与(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-08-09 21:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d2705120c5fd5ef5662bd2b61fbbdc7f6b3c0397?source=rss" target="_blank" rel="noopener">家電量販店5社、4～6月期は全社増収　エアコン特需が追い風(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-08-07 17:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f610840631e72a5595bc9f6142a74d42856c7ad1?source=rss" target="_blank" rel="noopener">富士フイルムHD、事務機子会社スピンオフ検討　ブランド生かしシナジー継続(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-08-06 18:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e286c9bc492cd374f331c73f90dd31e5471146c6?source=rss" target="_blank" rel="noopener">ビックカメラ　JR浦和駅前の新店、29日オープン　女性客狙った新コーナーも(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-08-06 14:27</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b459f6782f80ad8fa6f3bd7c523739119ab60461?source=rss" target="_blank" rel="noopener">セブンと次世代生活インフラ　ソフトバンク、AI・決済を一体化　世界8.7万店への展開視野(電波新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-08-04 18:50</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

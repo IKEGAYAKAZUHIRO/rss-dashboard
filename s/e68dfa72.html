@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-12 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">あいテレビ</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/itv/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cdf2cf2ebfc69aef32917806786369932c58793b?source=rss" target="_blank" rel="noopener">土日の天気　12日(土)は洗濯・お出かけ日和　13日(日)は天気下り坂　愛媛(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 21:19</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3e79e0bd00e2f18c93064caddd01eea19eacdc62?source=rss" target="_blank" rel="noopener">子どもたちの声で通学路を安全に!朝倉小5年生が改善を提案 愛媛(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 21:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c2663c1f6adc179ae886e026b6b7700a39b2bd6d?source=rss" target="_blank" rel="noopener">「借金返済や交際費のため」勤務中にもオンラインカジノ繰り返した元巡査長が起訴内容認める 愛媛(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 21:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a43873814f3d6337d8e8e59d38f903b80c92b508?source=rss" target="_blank" rel="noopener">松山城・城山の土砂災害 中野市長が第三者検証の会議体を今月中にも設置へ 愛媛(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 21:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ea57d4374ec894a9a57b79a6e36d85cac1787732?source=rss" target="_blank" rel="noopener">「伊予かすり」のアート展でクリスマスリース作り体験 愛媛(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 21:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/656805dd0827d45d6a2ac8c548e08c6618df2798?source=rss" target="_blank" rel="noopener">「静と動」「不完全な調和」 芸術家・濱田亨さんの個展 愛媛(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 21:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7b73ff7c27d0fc2bdf6c08514e0d662e7893b227?source=rss" target="_blank" rel="noopener">希少鉱石「輝安鉱」が題材のSFドラマ 西条高校で撮影 愛媛(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 21:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f923c695e52ae94b3a8cc852e6b31f93cf4bc4c4?source=rss" target="_blank" rel="noopener">「戸島一番ブリ」お正月向けに出荷ピーク ブランド魚 愛媛(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 21:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e873d054e657ccd95ddff701f3c7bae9629169eb?source=rss" target="_blank" rel="noopener">【速報】愛媛・伊方町沖で消息絶った小型訓練機、現場海域で機体の一部を発見(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/17ea4db2e82dc5521f05a379e76e1f8dbd779348?source=rss" target="_blank" rel="noopener">愛媛・伊方町沖で3人乗り小型機が消息絶つ(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 12:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1dd7bd15788cdb5f4a7be135a764887d34d296d0?source=rss" target="_blank" rel="noopener">「この時期としては10年に一度の著しい高温」12月16日頃から　東北・関東・甲信・北陸・東海・近畿・中国・四国・九州・沖縄地方【気象庁・早期天候情報】(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f476f379aa1d7fe09f60b267e3afe93bcf928cd6?source=rss" target="_blank" rel="noopener">「内容非公表」の緊迫した防災訓練 逃げ遅れ救出や輪島高校元校長の講話も(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:38</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d820e3b53f54ed9bf0e36590b1eee8f786a9a1d0?source=rss" target="_blank" rel="noopener">11日(金)はゆっくり天気回復で薄日さす時間も　西風やや強まる　愛媛(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:29</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1babe47ed652b2f54a817d958aa787f73d17b4d9?source=rss" target="_blank" rel="noopener">NHK受信料の「支払督促」が愛媛で24件に急増　特別対策センター設置で全国でも過去最多の規模へ(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f9cb8902560a9748d5135a486b6e93a361d79b4c?source=rss" target="_blank" rel="noopener">制限速度50キロの一般道を時速160キロで走行  元警察官の男(21)に拘禁刑5か月・執行猶予2年の判決(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 17:49</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/066cabeaaefa8b00022a2fa62eb71a8da5ae96b4?source=rss" target="_blank" rel="noopener">自転車と車の事故をリアルに再現 スタントマンによる交通安全教室(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 17:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/17a83464607b877676837afd57e27698ef14c991?source=rss" target="_blank" rel="noopener">新「アンパンマン列車」公開  瀬戸内の海と山モチーフ！座席数は約５倍の８４席に 12日から運行(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 16:47</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0c251b6062d592845ba487fbc572cc7c5c720b61?source=rss" target="_blank" rel="noopener">約2300人が白熱の競技やダンス披露 河原学園スポーツフェスティバル(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 16:47</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2307f1061d8b42a6c1a78d459681dbf5a74282c7?source=rss" target="_blank" rel="noopener">ユネスコ無形文化遺産「書道」の魅力を台湾へ 高校生合同チームの挑戦(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 16:47</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e51138c03e3b5cdf6f00dea2a5073a2188b39ab3?source=rss" target="_blank" rel="noopener">公務員に冬のボーナス支給 愛媛県職員の平均は約89万円(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 12:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5cbe89c33a72c122f177a39f7d7775f5a6441ae2?source=rss" target="_blank" rel="noopener">空き家が全焼　警察と消防が出火原因調べ(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 12:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c2aaced25370285de15df670399101518b39a267?source=rss" target="_blank" rel="noopener">10日(木)の朝はヒンヤリ　次第に天気崩れる見込み　愛媛(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 19:28</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/66349f6b5371e482d47e5844dda1cc34e9be5a99?source=rss" target="_blank" rel="noopener">「高かったら餅は諦めようとなるのはイヤ」もち米の価格高騰で正月用の餅の供給量減 愛媛(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 17:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7bcd11e4b961336e8df8cd0763fd3ed0445f3143?source=rss" target="_blank" rel="noopener">「カビで実が落ちた」季節外れの暖かさや長雨でかんきつに被害 カビ繁殖など 愛媛(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 17:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e7e8017034afbaff94c8aebf24ad063a156674e0?source=rss" target="_blank" rel="noopener">「子どもが待っているので急いで帰りたい」システム障害で松山空港発着便にも影響 愛媛(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 17:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e5f4d323942b3d66358cf896ada75dbe5fce551a?source=rss" target="_blank" rel="noopener">東北6県自慢の味が松山に集結「大東北展」始まる(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 17:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f69d6203eaafa86c03978db90fe4e2a9e27445ce?source=rss" target="_blank" rel="noopener">日本三大がすり「伊予かすり」 伝統の技と柄に触れるアート展 愛媛・伊予市(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 17:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d19990ee5e34918297f1cc889ad784f1ce1c29d5?source=rss" target="_blank" rel="noopener">日常の風景をリアルに表現！ 「Mozuミニチュア展2」の来場者１万人突破 愛媛県美術館(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 17:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e40184eccb2f4867f5514596d9c93979a4fde2ec?source=rss" target="_blank" rel="noopener">レギュラーガソリン1ﾘｯﾄﾙ171.2円に値上がり 国の補助金段階縮小で来週も上昇見通し 愛媛(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 17:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4e62206dfe8e8cf98acca10eee14019120992d19?source=rss" target="_blank" rel="noopener">「ホースを拾おうと」19歳男性作業員が窒素充満のタンク内へ・・・救助しようとした59歳男性も酸欠で倒れ2人死亡  安全対策怠った疑いで造船会社を書類送検(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 15:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/57ab5a4d136610e1598c1d27f2e22253d6917829?source=rss" target="_blank" rel="noopener">マッサージと称し女性客にわいせつ行為疑い 「癒しサロン」経営の男(59)逮捕(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 10:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/758293cb3d3779f5b82d36ce0f6b18554de542ad?source=rss" target="_blank" rel="noopener">新年の準備着々 松山工業高の生徒が「門松」の竹加工 地元企業と共同制作(愛媛)(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 19:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1b2ca18026ad771d3e6b8d9cfb87235261890d62?source=rss" target="_blank" rel="noopener">9日(水)もすっきりしない天気　気温急降下　愛媛(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 19:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d9542a9621962ff146044b5267141ed7f265cfd8?source=rss" target="_blank" rel="noopener">刃物突きつけ人質に…高速道路の料金所で強盗対応訓練 職員と警察約30人が参加【愛媛】(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 18:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/13de08529e2e230db1552dc8b8db3c387dcd91d6?source=rss" target="_blank" rel="noopener">空席の副市長に大町一郎氏を登用へ 中野市長が方針固める、先月の市長選では陣営の事務局次長を務める(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 18:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/763e46616e2022fc382adb9bc2c9ecfb361ef6f1?source=rss" target="_blank" rel="noopener">12月なのに最高気温26度 愛媛県内で観測史上「最も遅い夏日」を記録(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 18:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/41b53682c7c5cb13c39d206958e2a2168894aa7c?source=rss" target="_blank" rel="noopener">STU48のラッピング｢ファミマ｣が松山に!愛媛出身メンバー3人が1日店長｢ファミチキいかが？」(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 18:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b1aa85adde280c0f5bb97575ba1031b52d8b3d49?source=rss" target="_blank" rel="noopener">真珠湾攻撃から85年…市民団体が召集令状「赤紙」配布し不戦を訴え　愛媛(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 18:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3c508dc60c053d0180d53bcdef619896e6cadbc0?source=rss" target="_blank" rel="noopener">万博EVバス販売の「EVモーターズ・ジャパン」が事業停止・破産へ…21台導入の伊予鉄バス(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 18:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/288368a6b416a977d97fb672d8c178f69badc51a?source=rss" target="_blank" rel="noopener">物価高騰が直撃するクリスマスケーキ…松山の人気洋菓子店が苦渋の値上げも予約は予定より早く受付終了(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 18:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4797fd8c307c15a41ac462bccbb35e4089cff701?source=rss" target="_blank" rel="noopener">「この時期としては10年に一度の著しい高温」12月13日頃から　東海・近畿・中国・四国・九州・沖縄地方　一方で北海道では低温の所も【気象庁・早期天候情報】(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7e2f471d1961c4a0b7f466b0ef0e9eea67def9d8?source=rss" target="_blank" rel="noopener">8日(火)明け方にかけ雨脚強まるおそれ　ぐずついた天気続く　愛媛(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 19:33</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e2671999e055e88902c4b4729a8ba7254463ade3?source=rss" target="_blank" rel="noopener">特製「そばバーガー」 ジュニア料理選手権で準グランプリ！今治・大三島中の三瓶さん(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 18:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/07b4dc75b5b4b714c13872734d75f0040e04614f?source=rss" target="_blank" rel="noopener">地元の飲食店に飾る「門松」を共同制作 松山工業高の生徒たちが竹の切り出しに挑戦(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 18:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/75a48076e4b7a3b5cc07676ab4b92f411fa5f857?source=rss" target="_blank" rel="noopener">「ピース大好き!」ホッキョクグマのピース27歳に 春先の体調不良乗り越え 特製氷ケーキ・とべ動物園(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 18:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/932507767450da43eb897e52fc850b5cf3b527bd?source=rss" target="_blank" rel="noopener">【愛媛ＯＶ】新アリーナ候補地は「ウェルピア伊予」 ミカン畑や駅移設も視野に「滞在型の複合エリア」目指す(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 18:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c72f8817c52392cf4cae43bcfb03bf56bd45f20f?source=rss" target="_blank" rel="noopener">赤い帽子に白いひげの「ダイバーサンタ」が水槽に！勝てばプレゼントのじゃんけん大会も   愛媛・松野町「おさかな館」(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 18:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9b262dbe9557135144b4277ff8d7886b2d410b1d?source=rss" target="_blank" rel="noopener">【方針転換】松山城土砂災害で新市長が再検証へ 来月にも住民説明会開催の意向(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 18:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9c1f3bda34887ee914d5b77cae3b6545b28da619?source=rss" target="_blank" rel="noopener">愛媛・鬼北町の医師ら再逮捕 新たに5人分の診療偽り約71万円詐取か 先月逮捕の容疑は処分保留(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 18:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/355894602320e866e98cc3b39dadb1b6c8849967?source=rss" target="_blank" rel="noopener">【ヤクルト新入団発表】愛媛MP出身の育成1位・西野日向が背番号「023」お披露目！色紙に『支配下』としたため飛躍誓う(あいテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 18:43</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

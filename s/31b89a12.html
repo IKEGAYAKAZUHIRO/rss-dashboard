@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-12 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">THE NIKKEI MAGAZINE</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/nikkeisty/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/83d68f6984da35ed24706650e723ecb7224677bc?source=rss" target="_blank" rel="noopener">群馬県立近代美術館　池の上に浮かぶ空中展示室!?　世界的建築家が手がけた群馬の森にたたずむ『ちょっと風変わり』な建築(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4d9baaa9068a27f246ef125a24c518be1c06825a?source=rss" target="_blank" rel="noopener">『グランメゾン東京』を監修　アジア人で初めてフランス版ミシュラン3つ星を獲得したシェフが語る「レシピには書けないもの」(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 11:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8d743002c011c424165a1213d1fcfe51a2155d09?source=rss" target="_blank" rel="noopener">小田切ヒロさんが指南する、大人の煌めきメイク　品良く華やぐ「ラメ・パール」使いのコツは？(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 06:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e99c77f048f43593f474369c7f03c4bed7663ac4?source=rss" target="_blank" rel="noopener">ホリデーシーズン、家族や友人と特別な日を祝う　食卓を彩るシャンパーニュ＆グルメ(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 11:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9078e026faeba8e54f137f4e3e7b9d25805d92bd?source=rss" target="_blank" rel="noopener">至福の甘い香り　パーティーにもぴったり、ホリデーシーズンを彩る極上スイーツ(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 06:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8f242b1eb6728201f9811ed25b20733c9763bcac?source=rss" target="_blank" rel="noopener">シャネルのホリデーイベントが東京・天王洲で開催！ 冬ならではのスペシャルコンテンツ、来場者特典も多彩(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 06:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b41f877489e4d1e68dbfa98091f5e01252c8bbbb?source=rss" target="_blank" rel="noopener">聖なる季節を華やかに彩る　厳選クリスマス・コフレ、自分へのご褒美にもギフトにも(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 11:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/856cf7409a709b90bf808ac7fde15d80a9e20cfd?source=rss" target="_blank" rel="noopener">メンズの短丈ブルゾンが旬　長期間着回せてスタイルアップも　グラフペーパーのスタッフが伝授(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 11:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/90f954ff07953eaadb0b7f045fba9dd6745dd2c1?source=rss" target="_blank" rel="noopener">ザ・ペニンシュラ東京、カペラ京都…聖夜の高揚感をまとう　ホテルメイドのクリスマスケーキ(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1fd25ca27bf00925bae32e801c3ddb1e63e5fb2b?source=rss" target="_blank" rel="noopener">ヴァシュロン・コンスタンタン、ロレックス、オメガ…いま手に入れたい高級腕時計8選(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 06:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/eb8b49995226eee58b63aa3d919fba299d6fa41a?source=rss" target="_blank" rel="noopener">ワンランク上のおしゃれを実現　オン・オフで活躍するコートからバッグ、ジュエリーまで(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 06:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3118777f0592f703dfd3c0cc5e8e56c74a3b22b7?source=rss" target="_blank" rel="noopener">あの頃の肌を取り戻せるかも!?　進化を続けるエイジングケア最前線(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-12-06 10:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/64e8eb3bcf8b89566b77bd5bdb28496e462d6a1c?source=rss" target="_blank" rel="noopener">秋メイクはケア効果重視で選ぶのが正解　保湿もハリも立体感も、頼れるアイテムが続々(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 10:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fb331f163a830e3f81c451088a72aaa250851b1b?source=rss" target="_blank" rel="noopener">スタイリスト川上さやかさんが指南　TPOを選ばない万能ブラックスカート(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 06:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/54af31104eb00c44f5c4ab275863e80a6444607a?source=rss" target="_blank" rel="noopener">インバウンド客にも人気　1990年代の個性派｢チョイ古｣時計の魅力を探る(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 11:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a69b1c03051e9b9db6aa2a8a3c3c87fa60596489?source=rss" target="_blank" rel="noopener">もうすぐクリスマス、心華やぐ季節　祝祭のきらめきを映す選りすぐりのアイテム(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ed549639e9ff960b6b56c23336d87c719d4d380b?source=rss" target="_blank" rel="noopener">バッグを軸にしたスタイリング　「ワイヤーバッグ」が代名詞的存在、アンテプリマ流に注目(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b00381e0149006ef05855fc8c3692d8d2bcface2?source=rss" target="_blank" rel="noopener">2026年冬「買い」のアウター7選、オンからオフまで場面フリーに活躍(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 06:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ac00c09c275d6e02fa913ab4bdc3df59e85d3021?source=rss" target="_blank" rel="noopener">「神の手を持つ男」天才時計師の美学受け継ぐ　スイス高級時計「パルミジャーニ・フルリエ」が30周年(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 11:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/22609818450790207d5fed838d79d19b1801a0e2?source=rss" target="_blank" rel="noopener">TIFFANYの時計「ティファニー エタニティ」　ダイヤモンドジュエラーを象徴する逸品(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 10:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3d9f122d7cd1eaa86b340034be96e6d3f9723e3c?source=rss" target="_blank" rel="noopener">窓の外は富士山＆サーキット　ミュージアムから温泉、体験走行まで　富士スピードウェイホテル(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 06:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c596dccaf9b0eb330b47529b578cbb354951732c?source=rss" target="_blank" rel="noopener">「プラダ」提案の新スタイル　ジップアップがアクセント、アクティブでも落ち着いた印象に(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 06:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/07281b522f07f87f47b7cb150fe1f6d6ca718b8c?source=rss" target="_blank" rel="noopener">レクサスES350e、ボルボES90…進化を続けるEV　個性際立つプレミアムモデル3選(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 06:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cfbab5be9b19cc701f5b310e2c50a3c4c5419ced?source=rss" target="_blank" rel="noopener">二宮和也、是枝裕和らが語る日本映画の現在地と未来　ウーマン・イン・モーション(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ed86ece4d8b2544aef2a2c969c2b8f3079ffda16?source=rss" target="_blank" rel="noopener">クリスマス、上品でシンプルな針葉樹のリース　前田有紀さん流で色や質感の変化も楽しむ(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-23 10:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ff0e9f0b4994e085e188a1ead202cb0be2bfe8e3?source=rss" target="_blank" rel="noopener">ルイ・ヴィトン、シャネル、エルメス…季節ごとに新調したいバッグ＆靴　お洒落の要(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-22 10:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c0a07a89e3e46f808238be213f8d25b8a5eb119d?source=rss" target="_blank" rel="noopener">「若者には夜空を見上げる時間がなくてはいけない」　ブルネロ･クチネリ、自らの半生を描いた映画に託した思い(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c4cbe9cc2a4d61cea3eb0cd37bb218268891df1d?source=rss" target="_blank" rel="noopener">ジョルジオ・アルマーニの美意識を食で体感　東京・銀座 アルマーニ / リストランテ　岩手の恵みをイタリアンランチで再発見(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 11:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2d4e0e509791f6ef9f114afbd116ff4fcd76ae9b?source=rss" target="_blank" rel="noopener">今季は短い丈のブルゾンがトレンド　カジュアルもビジネスもOK、ジャケット感覚で(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-19 06:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/418ecb97d908c39cfa5bb47017d8f72a0e1b956d?source=rss" target="_blank" rel="noopener">フェラガモ、ヴァレクストラ、ダ・ヴィンチ作品がスイーツに　東京・大阪で新機軸アフタヌーンティー(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-18 06:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6f4e6cc012f5d45a1baf1fb7596018c71c5e6ad0?source=rss" target="_blank" rel="noopener">湾岸と下町、アートで巡る東京　「TOKYO ATLAS」と「すみだ五彩の芸術祭」(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-17 06:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a41600b32c7cacb5dcf607eb668d7d0e993ef0a2?source=rss" target="_blank" rel="noopener">アアルトの建築、イッタラのガラス作品、マリメッコのテキスタイル… いまワクワクが高まる「北欧デザイン」最前線(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-16 06:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d0953c4c8e0f3dbf01475ad498630437b1e176de?source=rss" target="_blank" rel="noopener">スイス高級時計ブレゲ、18世紀にルーツを持つ「マリーン」を刷新　創業250周年モチーフの手彫りギヨシェを文字盤に(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-15 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/de3b02cbbb14f1dfdaafb733ac7ed8c65eac6664?source=rss" target="_blank" rel="noopener">ミキモトが高級スキンケア　80年以上にわたる真珠研究の知見を結集　そのオリジンを探りに三重・伊勢志摩へ(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-14 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b0aec0172b8271f5fb8638c76042e1ed13e597a6?source=rss" target="_blank" rel="noopener">小説家・朝井リョウが語る「芸人さんとは真逆」とは？　｢自分はまだ変わっていく予感」が原動力(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-13 06:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5828e2d29622e6fd5c5e6ecca776d64b220b55e2?source=rss" target="_blank" rel="noopener">小説家・朝井リョウ、本屋大賞受賞の『イン･ザ･メガチャーチ』を語る　 アイドルと推し活めぐる「ファンダム経済」舞台に描きたかったこと(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-12 06:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fe019221391630695de99e878ecfd4ae55e31809?source=rss" target="_blank" rel="noopener">伊勢志摩の自然・食・伝統・アート…温泉リゾートを存分に楽しむ旅　アマネムとVISONを訪ねる(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-11 06:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3c446808557f54060cac2c7d8fb0ea13606f953b?source=rss" target="_blank" rel="noopener">日本に初出店したフィンランドのジュエリーブランド「カレワラ」　CEO、今後の展望を語る(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-10 06:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9898fe58a80d48b5cbe4d709bfef9a2d7716dc52?source=rss" target="_blank" rel="noopener">フィンランドの老舗ジュエリーブランド「カレワラ」、古代意匠と自然から着想　社会貢献にも注力(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-09 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/74891f0b6e7b78f09d4be1dee23d2c45aa9f74ba?source=rss" target="_blank" rel="noopener">皇居お濠端に60年　なぜ「パレスサイドビル」は戦後を代表するオフィス建築の傑作と呼ばれるのか？(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-08 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ffe5ed109f1c1f22d337b3533c358968dc4b7d97?source=rss" target="_blank" rel="noopener">OMEGAの時計「シーマスター アクアテラ」　「冒険を愛する女性」を想起、旅も人生も刻む(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-07 10:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b03748471eecb3691a384914a38a787a896e5dfd?source=rss" target="_blank" rel="noopener">柳楽優弥×萩原利久が初共演　1980年代の映画を新たな形でよみがえらせた『RYUJI 竜二』で深めた絆(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-06 06:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ccf96367ca806fe676545dcde4418ba1ac6be45a?source=rss" target="_blank" rel="noopener">「秋の疲れ顔」対策、肌の立て直しケアを見直そう　人気ヘア＆メイクアップアーティスト・小田切ヒロさんのイチ推しケア(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-05 18:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/180836670b4d98e671b46435d9c2819a92a30250?source=rss" target="_blank" rel="noopener">オレンジ色、親しみやすさを演出　心理効果で上司や部下から話しかけられやすく？(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-04 06:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6bf36127d7bd7f415bedc904a9f063d86d8bf5b2?source=rss" target="_blank" rel="noopener">洗練されたジャケット＆バッグ、今秋はシックなブラウンがトレンドカラー(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-03 10:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bcc161c6f7573e10bc11ae4d74acdc913947a0f0?source=rss" target="_blank" rel="noopener">ビジネスマン必見！　秋のビズスタイルのマンネリを打破する4つのアイデア　気鋭のスタイリスト、四方章敬がおすすめ(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-02 06:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d5c0d0533a0d2ec5c8a3a69de7357135de604d55?source=rss" target="_blank" rel="noopener">エストの「肌環境改善」クリーム　美容家・石井美保も虜に、新たなエイジングケア(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-11-01 10:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3db698d86137721613167844642d3d388ddbbb91?source=rss" target="_blank" rel="noopener">カルティエの伝説的アイコン「LOVE」　半世紀以上にわたり「愛と絆の象徴」と支持されてきたジュエリーの進化を探る(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-10-31 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c5bb73b72755872da4740504fd742cd94b8e113e?source=rss" target="_blank" rel="noopener">「踊る大捜査線」帰ってきた青島刑事　M-51モッズコートが映す織田裕二の着こなし(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-10-30 06:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d4ba99a1ab3738dd77cdd6a9caeb59b84f75799b?source=rss" target="_blank" rel="noopener">元金融機関勤務の人気スタイリスト｢川上さやか｣が指南　テーラードジャケット選び　ロエフ､イレーヴ､レリタージュ マルティニーク(THE NIKKEI MAGAZINE)</a>
+        <div class="app-muted text-xs mt-1">2026-10-29 06:00</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

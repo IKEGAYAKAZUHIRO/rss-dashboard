@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-12 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">北日本新聞</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/kitanihon/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/198d4a110f0d3779282015b5287ff8376cf6415b?source=rss" target="_blank" rel="noopener">ケーキの主役真っ赤　富山県射水市でイチゴ収穫(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 07:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5d0c401320b9c0be90d359a7d102aad6d86c6e7b?source=rss" target="_blank" rel="noopener">もち花で正月彩って　富山県黒部市の石田自治振興会、ボランティアら作る(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 07:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7df3ee500f31c47f98d820e4a59ed20dc3f22c5a?source=rss" target="_blank" rel="noopener">ゆっくり発酵、仕上がり上々　富山県南砺市でかぶらずし漬け込み(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 07:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/43b7cbbfa06eb1c1021db8057d8ea0b7f353188c?source=rss" target="_blank" rel="noopener">合格願い「ジャンボ絵馬」　富山空港に設置(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 07:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/04fe6a1e15831de433e6ae31ec92ba24fec93e4c?source=rss" target="_blank" rel="noopener">「幸せ訪れる１年に」えとに願い　富山県魚津市のホテルで「未」の氷彫刻制作(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 07:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/25070df7365c5917186250f96fe05b5840fd1b00?source=rss" target="_blank" rel="noopener">冬の寒さから動物たち守る　高岡古城公園動物園（富山県）、獣舎の雪囲いスタート(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 07:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3efd6f9fb7086d673e9cb54ad5048402a8fb7b1a?source=rss" target="_blank" rel="noopener">感謝込め針供養、技術向上を願う　富山・日枝神社で県和服裁縫組合(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 07:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b98695d17f9eb9cb4ed93d61935a32cfef6f4b9b?source=rss" target="_blank" rel="noopener">実り多い一年に　五箇山和紙の里（富山県南砺市）でヒツジのタペストリー作り始まる(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 07:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d19cada13678a03d36d744b3e34285972c362b5a?source=rss" target="_blank" rel="noopener">Ｘマスケーキ作り挑戦　富山・高岡龍谷高調理科生、プロからアドバイス(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 07:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/22877184618240020f5ef76fd2c34d52b4bb80fb?source=rss" target="_blank" rel="noopener">本木克英監督新作「超高速！参勤交代」、２７年４月２３日公開　森崎ウィンさん、岸井ゆきのさんら新キャスト発表(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 15:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f79dbecb2664f4918e7437df30c4c1ffb86e7f29?source=rss" target="_blank" rel="noopener">震災からの復興願い希望の光　富山県高岡市伏木でイルミネーション点灯式(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 07:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/031a48bc2e3dce593d83934181964927c70bf2f4?source=rss" target="_blank" rel="noopener">全通・キャニオン効果、１８％増６７万人　黒部峡谷鉄道（富山県黒部市）のトロッコ電車、今季の営業運転終了(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 07:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6543d722e383ec3ae0d2ef52be1f4a965c8e737f?source=rss" target="_blank" rel="noopener">かれん、コシノフユザクラ見頃　富山城址公園（富山県）(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-06 07:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7ebeec4c197b4524d9f098166c428b01abc4f13b?source=rss" target="_blank" rel="noopener">二重災害から復興願い冬のイルミネーション　富山県の氷見市芸術文化館で開幕(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-06 07:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e87c404c0f3ce419c00830f5c78d6657c20a9e0c?source=rss" target="_blank" rel="noopener">立山仰ぎ羽休め　富山市八尾の水田にハクチョウ(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 07:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9deae4aa69523c997caa59e78a5587f04f43d026?source=rss" target="_blank" rel="noopener">２０２７年の平穏願いもち花　魚津市シルバー人材（富山県）制作、１８０本作り７日から販売(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 07:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1959878aab422e5e74f57ede5336445b97ac95a3?source=rss" target="_blank" rel="noopener">「ガンバロウ氷見」　獅子舞ミュージアム（富山県）にイルミネーション(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 07:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b12684eb439e70ed7cc74ddc6649fb6daef91427?source=rss" target="_blank" rel="noopener">山崎さん「毎日が濃厚」　木村監督映画「腹をくくって」撮影、１ヵ月以上の富山県内ロケ終盤(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 07:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b83b6b4345d231cc94870778977df18a5386ad24?source=rss" target="_blank" rel="noopener">黒部宇奈月キャニオンルートの魅力発信　富山県黒部市で２月に記念フォーラム、ゲストは女優・村井美樹さん、熊谷組元会長・大田弘さん(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 12:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c4ff1228ab26966b9e9c59b53acc3d5be8dee498?source=rss" target="_blank" rel="noopener">育てたコメで餅つき　富山市朝日小児童と地域住民(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 07:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6857d89ebdb44ba3e35d61dc02ee69283118f4bd?source=rss" target="_blank" rel="noopener">優しい甘さ冬の味　富山市婦中町で大カブ千枚漬け仕込み(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 07:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e49086dff157e0b21188943998f930f0ca475d9e?source=rss" target="_blank" rel="noopener">師走でも半袖、富山県内１０月並み２０度超え(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a508f02465f453df27035be521bfb42da3963a5e?source=rss" target="_blank" rel="noopener">冬の富山に光のドーム　富山駅南口・北口周辺、スノーピアード始まる(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/82412672664d87a66fc46b5a2a95939a58f4bbe5?source=rss" target="_blank" rel="noopener">青空広がり銀世界の滑り満喫　立山・室堂（富山県）(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 07:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a8ff78454b4521258077a1d23390aa4bc4a1b66f?source=rss" target="_blank" rel="noopener">初詣へ縁起物準備、参拝者の幸福願う　富山県南砺市・高瀬神社(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 07:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/be3e2ac000f6280164541ac5189d6359d7f2d61c?source=rss" target="_blank" rel="noopener">無事故願いゲレンデ清める　富山・あわすのスキー場で安全祈願祭(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 06:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/320a5c3a0bb5a51310c034c1ef3404df4c882159?source=rss" target="_blank" rel="noopener">年の瀬足音 寒風さらし　富山で新巻きザケ作り(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 06:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/78cd7454d0816e31c92cfa42a1bb8f4dd68eaf08?source=rss" target="_blank" rel="noopener">高岡ブランドの活用議論　未来観光戦略会議が富山県高岡市でフォーラム(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0eb22317a081d2101ae6c88666f73b6e21c0830c?source=rss" target="_blank" rel="noopener">「新北陸色」富山など４県駆ける　三セク４社直通運行(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/51ef7388a8f87f95c3c8cd586de3339910b9b546?source=rss" target="_blank" rel="noopener">復興・笑顔願い光ともす　富山県氷見市でイルミネーション(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/17b395d2b553331085fe72824e9c0d4a5ecf92de?source=rss" target="_blank" rel="noopener">新鮮魚介、多彩な味　２９日に富山県氷見市で「ひみつグルメ」、握りずし・鍋など提供(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a0453ee61cb9969992edf5ebeb2aeab06cdf1ca3?source=rss" target="_blank" rel="noopener">冬に輝くホタルイカお目見え　富山市・岩瀬スポーツ公園(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 07:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/891913aabd127d273f242a7c8844db72fd935a0c?source=rss" target="_blank" rel="noopener">鍋の季節、甘み増す　富山で白ネギ収穫(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 07:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/acdf6918d1b17c4ed4f3bac42fbb7791adf4f34b?source=rss" target="_blank" rel="noopener">地元産竹で門松作り　富山県氷見市・湖南小児童、仕上げて家族・住民へ(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 07:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/04a6673b33831f77575d04a5788aafe98d5362b1?source=rss" target="_blank" rel="noopener">平和な一年願う　富山県高岡市でしめ飾り作り(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1f55fc7988c32560f49db581bb626f63cb316655?source=rss" target="_blank" rel="noopener">カニの大型パネル鮮やか　富山駅にお目見え、魚津の水揚げ量アピール(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 07:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9108b5cde57746c12808dbd87bbd0de0b272be15?source=rss" target="_blank" rel="noopener">富山県内好天一転、冷たい雨　氷見で最低気温３・６度(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 07:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a80e73613bc1539601d7bb735c0bb5bc8a95c8d3?source=rss" target="_blank" rel="noopener">黒部峡谷、越冬に備え　宇奈月駅（富山県黒部市）、トロッコで物資運搬(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 07:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5eb9acf7de8a2574418b7ea9c0659ca3182f76b7?source=rss" target="_blank" rel="noopener">里いも田楽７年ぶり販売　南砺（富山）で福野ごっつぉまつり(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 07:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6ca7a5953767fb0d8d6cf49ebe5a5ab808266a4a?source=rss" target="_blank" rel="noopener">島包む気嵐　富山県内５地点で今季最低気温(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 06:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2334842938742224c2f9bcc41066f8fcdfffb817?source=rss" target="_blank" rel="noopener">特産果物、今が食べ頃　ひみ番屋街（富山県）で生産者直売会(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-23 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/decb0317f4cbbd92be038b0b7e68dd91b629809e?source=rss" target="_blank" rel="noopener">カターレ選手、被災地児童とミニゲーム　富山県高岡市で復興支援教室(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-23 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2362d5ec6e9fb4556d6cefe3dbebf5294ae0b709?source=rss" target="_blank" rel="noopener">富山、秋色の水たまり　２２日は「小雪」(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-22 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/338d1fb4e0b59a162197dbcc1dab4060c2b03f36?source=rss" target="_blank" rel="noopener">くすり施設のイメージは　富山駅でフェス、２８年開館へ意見聞く(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-22 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8895e35473ba94dcda48a659a1d1d24ef94e1ed5?source=rss" target="_blank" rel="noopener">冬の到来に備え投排雪車の点検・試運転　富山・あいの風とやま鉄道(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b0cb26166874a6162116ce121daf938240592c0a?source=rss" target="_blank" rel="noopener">Ｘマスツリーとシクラメン共演　富山県砺波市の県花総合センター、最後の季節展示(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c3763fda6684b595516f4b2627629f9062edf822?source=rss" target="_blank" rel="noopener">世界遺産 初雪の彩り　富山県南砺市 相倉合掌造り集落(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e6deb86f05356dc0c3837ce0643195d060d778fb?source=rss" target="_blank" rel="noopener">秋色に雪化粧　立山山麓ゲレンデ上部（富山県）(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 07:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6b7888687e9374e632bd9c9a27fed03c45463170?source=rss" target="_blank" rel="noopener">交通安全をグッズで意識　富山県警と県交通安全協会が大庄小で配布(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 07:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/44dc684401ec04786097e3b284106537970accd8?source=rss" target="_blank" rel="noopener">楽器演奏や舞台鑑賞し気分は能楽師　高岡市（富山）の太田小・博労小児童(北日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-19 06:51</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

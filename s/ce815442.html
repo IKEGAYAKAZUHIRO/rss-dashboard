@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-12 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">J-CASTニュース</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/jct/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1c7bda36fd5a58e0271e077f47f9632ad3679c0e?source=rss" target="_blank" rel="noopener">宮澤エマ、肩出しパープルピンクのドレス姿の美貌...「心奪われました」「おぉッ！美しい！」　祖父は元総理大臣(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 06:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/43ab849067a7523aafefb25ccc9bb2764acef14a?source=rss" target="_blank" rel="noopener">ANA「ポケモンジェット」、赤・緑・青ついに勢ぞろい　ポッチャマ、ゼニガメ、ミオリーなど描かれた「青」の初便は能登へ(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 20:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a77506c434d8cb439cb3f942e482924152504909?source=rss" target="_blank" rel="noopener">レミオロメンFC、Mステ観覧「当選」誤配信で異例の対応　ホテルや航空券のキャンセル料補填へ(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 20:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bacbac0e784e4bfd786fb45f0fe6fd00e89f91cc?source=rss" target="_blank" rel="noopener">「痩せてイケメンになってキムタクに」話題のノッコン寺田、「失敗したら俺は終わる」数千万かけた新しい店オープン(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 18:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ce8557c1307b960bd6b08653dfc6247c0f360479?source=rss" target="_blank" rel="noopener">「悪質性は高い」琉球ゴールデンキングスのスタッフが繰り返し不適切な言動　チーム謝罪もBリーグは懲罰(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 18:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e8ebe25bd9caa76aa8d9e9ee3c9adf8c535abd19?source=rss" target="_blank" rel="noopener">フィギュア・中井亜美、手でハートをつくって「激カワ」ポーズにドキっ　かわいすぎる笑顔ダダ漏れショット(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 17:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/97d87d8655ac7a2c705fc28c8ff3c160ef742eba?source=rss" target="_blank" rel="noopener">フィギュア・千葉百音、ほっぺをつかんでニッコリ笑顔炸裂　超キュートなオフショットにメロメロ(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 16:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/66ef1780e32a346ad8ad908f9fb96ccc44c21f01?source=rss" target="_blank" rel="noopener">国会は会期延長の方向　星浩氏が指摘「党首討論をやるはずなのにやっていない」与野党で合意のはずが(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 15:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/44971318b0139687778dad3fa8cb6513b80a5eec?source=rss" target="_blank" rel="noopener">橋下徹氏「結局遺憾砲だけ」　北海道新聞記者勾留めぐる高市首相のコメントに批判(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 14:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f214cd5414d5dc9dc2d506f1d16cb81e6982220a?source=rss" target="_blank" rel="noopener">へずまりゅう市議、冬のボーナス公開で所得税の高さに驚き　「55万引かれるだなんて」(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 14:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/35f831163442fa753a439e84b442abd8f6be6dd0?source=rss" target="_blank" rel="noopener">陸自隊員死亡、共産・山添拓氏「異常で異様な『訓練』」　防衛省に説明求めるも「ほとんどのことは説明を拒否」(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 13:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e4db0d9de147a3b2ab2541fc83266b8830f570e4?source=rss" target="_blank" rel="noopener">玉木雄一郎氏、政府の外食支援策に疑問符　「外食潰れたら、誰が責任取るのか」(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 13:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/df5234115d5f7dfbcafb5b0cbf449c8c884d457e?source=rss" target="_blank" rel="noopener">竹中平蔵氏、南海フェリー廃止方針に「保存フェリー」提唱　亡き妻との思い出、過去の政策に絡め批判も(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 12:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f6d6fc5586a5b1ef7fd50af0776992a3cd767c09?source=rss" target="_blank" rel="noopener">道新記者の勾留延長、鈴木宗男氏は前向きに受け止め　「早く解放された方がいいに決まっている」異論続出(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 12:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/24e34d576f027d1a193614c4d668316166a2e511?source=rss" target="_blank" rel="noopener">「サマンサタバサ」進むオワコン化　親会社コナカの重荷となり赤字拡大、平成の人気ブランドが「負の遺産」に(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 11:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/039b57b6eb39088289b7cc6fa15e42044a625378?source=rss" target="_blank" rel="noopener">中咽頭がん闘病の「シャンプーハット」恋さん、放射線治療終える　腫瘍は小さくなるも...「味覚を失いました」(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 11:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5e523b96365a36b4e64a70c1855a32bdc1a26dd0?source=rss" target="_blank" rel="noopener">現役ドラフトで移籍注目の元ドラ1右腕、プロ4年で通算2勝も...「化けたら怖いピッチャー」識者は分析(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 11:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/979d106fb996db0877af6659a39bcb3609ebb0ee?source=rss" target="_blank" rel="noopener">陸自3等陸尉「私的訓練」死亡事件　「自衛隊は何が真実なのか、調査に協力すべき」識者は真相の究明を求める(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 08:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8644f6c1ad4dba577514777607bd7e183528b725?source=rss" target="_blank" rel="noopener">覆面レスラーのスターライト・キッド、マスク脱ぎ「ほぼ素顔」ショットの衝撃　「かわいすぎます！」(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 08:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c90b82ed79c5a46abbdef8228f059e1c2d14f295?source=rss" target="_blank" rel="noopener">高市首相の政治資金メイク代はNG...「違法じゃないからいい」を放置すると「福岡県議会みたいに」と橋下徹氏(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 07:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/99b68b18a070e21ad20ae4333d906f3b3d1a7b98?source=rss" target="_blank" rel="noopener">「ぎぼむす」綾瀬はるかの娘を演じた元子役、18歳の姿に反響　「綺麗なお姉さんになって～」「めっちゃ可愛い」(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0c6852467a10eeffde995b43393965ae478b5112?source=rss" target="_blank" rel="noopener">広末涼子、トレンチコートさらり着こなし...変わらぬ透明感の衝撃　「永遠のアイドル」「ショートがやっぱり一番」(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a6a0fc577550d56ed1b59021e879f04a65c0e9c3?source=rss" target="_blank" rel="noopener">京都市バス二重価格「市民200円・市外360円」は何のため？日常的に利用する市外の人はどうなる？　交通局が回答(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 20:48</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/49165a6d4cb72294c9d878d3b9ada21abc5bd1bd?source=rss" target="_blank" rel="noopener">「ヒゲの隊長」佐藤正久氏も自衛官暴行死に「訓練と呼べない」と非難...公表されるまで2か月半の空白なぜ(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 18:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9095e7bb14d321c36edf8e88a4f128f174d86065?source=rss" target="_blank" rel="noopener">共産党除名の松竹伸幸氏「判決楽しみ」も...法廷闘争長期化の可能性　「赤旗」思わせる新媒体にかける思い(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 18:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a6bd1d3141b06fde1154bf523418f082dafda9c6?source=rss" target="_blank" rel="noopener">「会うたび安心感と期待感が湧いてくる」「ロシア側からの好評価が届いて」　鈴木宗男氏が絶賛しまくる相手　(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 18:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7fc0dc9b237f88a57566585b83f89bf88aeafbef?source=rss" target="_blank" rel="noopener">井上尚弥VSバム戦「交渉決裂」か、11億超ファイトマネーも受け入れず...「バムは高額な要求で自ら道を閉ざした」米メディア(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 17:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d274ac9704746c635d7c960859a17dea0ec68fe4?source=rss" target="_blank" rel="noopener">交際相手とトラブルの美女キックボクサー、後悔の日々　年末にリングで「逆プロポーズするつもり」だった(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 16:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a62891210e91a03851c3a0db2f7fd235b3569e26?source=rss" target="_blank" rel="noopener">小沢一郎氏「この文部科学大臣を適任だと思っているなら」高市首相を猛批判　政治資金パーティー問題の関文科相の続投方針に(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 15:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d87682600d3fed43197040a91d6b0d439d420ecd?source=rss" target="_blank" rel="noopener">オタフクソース、天かす「天華」計167万個を自主回収　賞味期限を最大1か月長く誤表示、安全性は確認済み(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 15:29</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cb7e0f2aa4d8dcabebe98fed9dbe146c21333fde?source=rss" target="_blank" rel="noopener">歯科院長が狙われた広島市の銃撃事件　一体なぜ？今後の捜査で動機をどこまで明らかにできるか(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 14:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c5c9ab48f864b236dfbbdeacfb714361d53b7f8b?source=rss" target="_blank" rel="noopener">百田尚樹氏「なんと！」13歳の愛読者に感激　「儲けはほとんどない」大作の続編に意欲(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 14:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3851d7924f3dd7ef7e64062c692d9fd2c74d687c?source=rss" target="_blank" rel="noopener">「麻生」の不正生コン問題、蓮舫氏が国の情報把握に懸念　福岡空港に続き市再開発ビルにも波及か(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 13:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/78bb9a166e396b2ecbb29d4554bdca7c533d4f4b?source=rss" target="_blank" rel="noopener">本会議欠席で動画配信、いのち・八幡愛氏、所属議員に怒り爆発「なめとんか」　かたや大石氏は称賛(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 13:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b87c46cf383617bcbef176eb77e9a00b7d04e7ec?source=rss" target="_blank" rel="noopener">高市政権の「子ども増税」にひろゆき氏が異議　泉房穂氏との新党では「こども社会保険料ゼロ」(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 12:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2726e8910869e30bd1b610277979cd0053f7e4c9?source=rss" target="_blank" rel="noopener">緒方恵美さん、繁体字で謝罪も台湾から反発やまず　「進言していたつもりでした」が新たな火種に(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 11:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f78c751f7e9b4d77905b36c5c83ba5f50e00d5db?source=rss" target="_blank" rel="noopener">「何が問題か分からない」「言葉狩りのよう」戸惑うアマチュア野球指導者　宮城高野連の野球用語「殺」「死」見直しに(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 11:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dcc0f5313c6553b64bb07c12b2235597ce05e06c?source=rss" target="_blank" rel="noopener">Rちゃん、「彼氏オーディション」再び開催　求める年収は1000万以上「甘えれないじゃん。自分より稼ぐ能力がないと」(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8acc3594fcb561de52cefb658d5b90fe254c5cef?source=rss" target="_blank" rel="noopener">バド宮崎友花、黒ミニ丈ワンピ姿でかわいさ限界突破　「少し大人っぽくなった？」ユニ姿と雰囲気変わって(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 08:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/87aee6d88f175e92cbf7f52cf883a84717154e02?source=rss" target="_blank" rel="noopener">陸自3等陸尉「私的訓練」死亡事件　「訓練といよりは集団的な暴行という色彩が...」と八代英輝氏(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 07:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b2e343a52d8b0bf95ce3a9075072030811a96994?source=rss" target="_blank" rel="noopener">バド田口真彩、肩出し黒ドレス姿で美貌ダダ漏れ「モデルにしか見えない」ユニ姿と雰囲気変わって　渡辺勇大と2ショ(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f161d69f1545e90c1c644e65b767ecf3772f276b?source=rss" target="_blank" rel="noopener">永野芽郁、肩出しドレス姿でカワイイがダダ漏れ...騒然　「かわいすぎです」「可愛いさオーラスゴい」(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/abe7c956c7a7c48523f40528262879fce018ae61?source=rss" target="_blank" rel="noopener">全身コスプレで無料、六甲山スノーパークの名物企画　10回目にして全国で反響、誕生の経緯は(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 20:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/df3ce9b26bb4297081b7214f63de592409b6ac11?source=rss" target="_blank" rel="noopener">鳥貴族のクリスマス「お一人様」プラン、想定の約9倍の予約　年々増える「ヒトリキ」利用(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 19:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bdff2f24dbba87cced213e16f37cef984c3ba1b1?source=rss" target="_blank" rel="noopener">人気バンドドラマー「いよいよ生活きつくなって来たので」　アルバイトに関心「ちょうどいいかも」興味あるのは(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/062c8265e18cbfa4ecb7cb9fc149cd8b1435634a?source=rss" target="_blank" rel="noopener">民主改革の会に立憲民主党が「再結集」申し入れの報道　「解体」中道への政党交付金支給が続くなかで(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 18:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/611805c6b1aa36356c52f5d6c3c473e8bdcefa0f?source=rss" target="_blank" rel="noopener">「法学部だったら多分ゼロ点です、ゼロ点」　立憲・小西洋之氏が小野田紀美大臣を辛口採点した問いの中身(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/83cd1b5e6b302e2809550140aba5a9187c13d8b6?source=rss" target="_blank" rel="noopener">井上尚弥戦「ファイトマネー」難色のバム、米メディアは「交渉決裂」予想...「バムに提示した半額でも即座に引き受ける選手いる」(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 17:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1b95139e9d046ab337d157454ed52c4dced18d13?source=rss" target="_blank" rel="noopener">安保瑠輝也、格闘家・ジョリーからの薬物疑惑告発を否定「事実ではありません」　相手を心配「しんどい状態にいるんじゃ」(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 16:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/28dff314671df266517be96b89621d1ab2a12329?source=rss" target="_blank" rel="noopener">私的訓練で自衛官暴行死、元防衛相の黙認が遠因？　スクープなければ「このまま表に出なかった可能性」と玉川徹氏(J-CASTニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 14:45</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

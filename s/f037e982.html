@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-12 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">伊勢新聞</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/isenp/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6be8b761f2b45ae09a98ab02085436b7e86b27a4?source=rss" target="_blank" rel="noopener">1250万円特殊詐欺被害　名張の70代女性、「口座調べる」と電話　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 08:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ffca3d947b3511b4a55ef67ebd2c3a3258c4fa7a?source=rss" target="_blank" rel="noopener">＜歳末点描＞門松を保育園に贈呈　県建設労組が年末恒例行事　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 08:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e8159d2c266ff839899b4183744223090977dde8?source=rss" target="_blank" rel="noopener">「原因究明と再発防止を」　警察官の飲酒運転受け一見知事　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 08:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bcc5de75bf07876bae620d34fd92f6f671841f90?source=rss" target="_blank" rel="noopener">国スポ運営費は70億円　17年三重開催、県が見通し　県議会常任委　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/711a09256903abd23d85cde2c154f2528fcec29d?source=rss" target="_blank" rel="noopener">知事、今年の漢字は「流」　時代の流れ、情報流出など　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f8618164f52c43d11367a93214779f1fa57b0359?source=rss" target="_blank" rel="noopener">災害対応、設備復旧の腕競う　中電PGが技術大会　5県から132人参加　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/954170fba02b306d3ade9cbe564de3ce8c8876a4?source=rss" target="_blank" rel="noopener">ミツマタの苗木20本贈呈　三重トヨペット、亀山・野登小に　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/005e4c6b078abe08f1679e8f369b05af83c7600a?source=rss" target="_blank" rel="noopener">35回目の大会、健闘誓う　20日に全国高校駅伝　男子の伊賀白鳳が市長表敬　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d2e667df5e063ad9339af9890768cbbb68b862e4?source=rss" target="_blank" rel="noopener">百五銀行、AIで相続人特定　戸籍読み取り　システム導入、東海初　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/64f1cf0236878c572a582c8d51a99c0f5542e4b1?source=rss" target="_blank" rel="noopener">避難所改善へ来年度に会議　熊本支援踏まえ方針公表　県議会常任委で防災対策部　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9720317297ab3342a5d89e37a1e4fe14020852ad?source=rss" target="_blank" rel="noopener">県職員にボーナス94万円支給　昨冬より減少　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0d88dd95a5e67b25ebf8a0b7617c23591114671f?source=rss" target="_blank" rel="noopener">期末のみ0.05月分引き上げ　鈴鹿市の特別職報酬審　17日に市長へ答申　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2927c9a84b0f50803a64458e1e1edf54b6651f73?source=rss" target="_blank" rel="noopener">三十三銀アプリに新機能　キャンペーンも　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/336e0977a0740dd9102b8c3035ac7b679794bf32?source=rss" target="_blank" rel="noopener">12日に登頂証明書500枚配布　御在所岳の標高記念日　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f48ecfc2b619a800b45747272167aec25ddfb2c8?source=rss" target="_blank" rel="noopener">＜歳末点描＞しめ縄作り最盛期　玉城町の角谷産業　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b85f9894f012b12e4b5721c64981bc611b33a018?source=rss" target="_blank" rel="noopener">アザラシ命名「投票して」　4候補から　伊勢シーパラダイスで3年ぶり誕生　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/36e943d6d880199d3ff42a139977cdd4b1ea03e7?source=rss" target="_blank" rel="noopener">300万円詐欺疑い36歳男逮捕　いなべ署　路上で弁護士助手になりすまし　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5935ea45cdd727f9e66a311cbe6e416b6d570fb8?source=rss" target="_blank" rel="noopener">盛土違反疑い男2人再逮捕　尾鷲署　県道70号沿い山林で高さ7メートル　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 08:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/33379e9ecf9ddc8642270b9638095805fcc0ea69?source=rss" target="_blank" rel="noopener">鈴鹿市長選、中西市議が出馬表明　七つの政策掲げ無所属で　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 08:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7abf2d462964c3ad6560e4437e407edcce6cb843?source=rss" target="_blank" rel="noopener">亀山中3人、優勝目指す　U15ハンド三重選抜チーム　市長表敬訪問(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c954ad05400712fc62874f672844cbe6ff16df47?source=rss" target="_blank" rel="noopener">全国高校駅伝健闘誓う　三重県代表・稲生高の男女選手　鈴鹿市長表敬訪問(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ede5e87ceaad270f45363afad53460eda23df068?source=rss" target="_blank" rel="noopener">手漉き和紙の表彰状　20日開催「みえ松阪マラソン」(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2fde76133a105430a3743f3f5e1b2ccce63d1ff6?source=rss" target="_blank" rel="noopener">クロアチア国家勲章受章　伊勢在住のピアニスト西井さん、市長に報告　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/836afb6fa2935c29427482279124119de9cde70b?source=rss" target="_blank" rel="noopener">飲酒運転疑い警官逮捕　四日市北署巡査長、衝突事故で発覚　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/766f8ad1222cc2a7b50178629c882b1f7b3c39a5?source=rss" target="_blank" rel="noopener">招福「破魔矢」作り進む　伊勢・猿田彦神社で授与開始　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d49a228cd137df3b37c37e867445af1968e95a70?source=rss" target="_blank" rel="noopener">刃物男侵入を想定、イオンで対応訓練　尾鷲署と合同、手順確認　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/959ee2de66788dbabc1cfcb6c25af0b25aa203c2?source=rss" target="_blank" rel="noopener">強盗想定し対応確認　津の百五銀で防犯訓練　行員ら60人参加　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bfca0c03436eb98dfa80b7b7a31508d19e17143a?source=rss" target="_blank" rel="noopener">工事の入札見送り　埋蔵文化財の収蔵庫計画で三重県(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 08:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1ef76ebbea2c998e21a85bf405347f54c8fd713d?source=rss" target="_blank" rel="noopener">伊勢の小中学生に旬の果物を　「伊勢山田青果」リンゴ3000個贈る(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/479ae45b59a5ec27bc2bc25de82fa4b0c6f6a970?source=rss" target="_blank" rel="noopener">津高1年の大槻さん新聞協会優秀賞　いっしょに読もう！新聞コンクール(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3183acbf49971bab3fbd5f4c29056438e59f6272?source=rss" target="_blank" rel="noopener">松阪交通安全マップを制作　あいおいニッセイ同和損保、市に寄贈(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dca25e9ffc78fe078368d23983d49d9c4962b20e?source=rss" target="_blank" rel="noopener">交通安全教育機材「タッチくん」を贈呈　JA共済連三重、県交通安全協会に(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a01d5af16d895f4a9cea0d849569c33c3786c70e?source=rss" target="_blank" rel="noopener">てぃ先生がこどもの権利と幸せになる子育てのコツ語る　四日市で人権フェスタ(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6841b9dffbcb17d7b5274bf7a075bced05ee646d?source=rss" target="_blank" rel="noopener">トヨタ車体いなべ工場を指定　いなべ署、「ACTION38」の推進事業所に(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4066f78529260cc1af4450655593876e708e2c7c?source=rss" target="_blank" rel="noopener">議員定数2減の発議案上程　鈴鹿市議会、28から26(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f58874c02f6f3e16ae7cbf24bce6fc17f1701225?source=rss" target="_blank" rel="noopener">末松市長が出馬表明　鈴鹿市長選、5選目指す(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e340a0cf7fdce07a9f8dad836671ebabc6216394?source=rss" target="_blank" rel="noopener">過去最大9032億円を要求　三重県、来年度一般会計当初予算の要求状況(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 08:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d53e29b25a07af6501dbe53c0e2e4be939cc96bb?source=rss" target="_blank" rel="noopener">来春「県民パレード」実施　三重県、ゆかりの著名人起用へ(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 08:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ba8ae9f329b31e5bc136029b92ac1b832f061db8?source=rss" target="_blank" rel="noopener">「久玉真珠」が最高賞　第19回県真珠品評会(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 08:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/795fdbc0397ee61298d4c6c05912d8b59625c3b1?source=rss" target="_blank" rel="noopener">強盗致傷の疑いで無職少年ら4人 四日市、男性に因縁付け暴行(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 08:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ea7f9474417bc353996e6bfad3bc941d0e636eb5?source=rss" target="_blank" rel="noopener">知人女性にわいせつ行為疑い　鈴鹿のホテル、愛知の55歳男を逮捕　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 08:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/280a596c64bf6f4dbf42de971581380ab2916047?source=rss" target="_blank" rel="noopener">いちばの朝市に1万5千人熱気　四日市・北勢卸売市場　マグロ解体や模擬競り　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 08:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3c420754805cd3f509dfc6eaee07fbddccb7c6ed?source=rss" target="_blank" rel="noopener">＜歳末点描＞冬ギフトに鉢花が勢ぞろい　津・赤塚植物園　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 08:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1ea29fd4bfc56939332a6bfb36a265ed8963db83?source=rss" target="_blank" rel="noopener">無銭飲食疑い男を逮捕　伊賀署　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 08:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6b4802f7a4f2161edbeeb273796c372f3c1cf5d2?source=rss" target="_blank" rel="noopener">粘走好走、メンタル成長　伊賀白鳳、3年ぶり都大路へ　20日に全国高校駅伝　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 08:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6d1de076281060ed0b40a6a0a68bf752873c4cd9?source=rss" target="_blank" rel="noopener">＜まる見えリポート＞津市の中心市街地活性化　空き店舗活用し社会実験　大門・丸之内「住みたいまち」に　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bf11fc28047df25a8b703b5e397e3784a294ca10?source=rss" target="_blank" rel="noopener">「第九」、市民ら120人大合唱　亀山でさいまつコンサート　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dfdd6b4cd7b2fde6d0e442d995ffe561493e6edd?source=rss" target="_blank" rel="noopener">高虎の上野城や武四郎を紹介　12日に津で研究会　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/192d0f18691f4278858b8a371c9280fcedac3767?source=rss" target="_blank" rel="noopener">男子は県勢の籠が優勝、女子は愛知のLOWS　バスケ全日本社会人東海予選　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1fa1a846a94869a6e19b2d6575e8c39810f32407?source=rss" target="_blank" rel="noopener">パールズ3勝目　女子ラグビー関西大会　三重(伊勢新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 08:01</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

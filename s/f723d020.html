@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-12 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">ABCニュース</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/asahibc/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8ba3b67d3c9cb956be471b3804100ade0c13007a?source=rss" target="_blank" rel="noopener">小学校給食に複数の金属片混入　違和感を覚えた児童が吐き出す　京都・向日市(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 21:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/41c48c789dae98da5b4a3ab6ba46259c26293e8a?source=rss" target="_blank" rel="noopener">駐車場の車から成人男女３人の遺体　心中を図った可能性も　徳島市(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 21:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6ec2aae623da09e703b2e4f6ef40ab66d92be6be?source=rss" target="_blank" rel="noopener">死亡ひき逃げ事件で２３歳男を逮捕　「身に覚えがありません」と否認　大阪・和泉市(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 21:49</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d258741a2a03aea034e34331b981a4264f9dfd6e?source=rss" target="_blank" rel="noopener">ＡＢＣクリスマスマーケットが大阪・福島で開催　限定グッズに映えスポットも　今月２５日まで(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 19:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/52227432dd00297ee1de98d7399ea3f6a873579c?source=rss" target="_blank" rel="noopener">コブクロやＵＳＪの人気キャラも登場！「ＯＳＡＫＡ光のルネサンス」開幕　大阪市中央公会堂でプロジェクションマッピングも(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 19:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a842130d28ca17cb7715422884df1677312758d1?source=rss" target="_blank" rel="noopener">「人を殺した」自ら通報　バールのようなもので殴り同僚男性を殺害か　４４歳男を逮捕　大阪・河南町(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 19:19</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/14ddaf4900bcf9c865d6a7399927135ddde3108a?source=rss" target="_blank" rel="noopener">斎藤知事の給与カット条例案が否決　提出から１年半　県議会との“溝”深まる(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 19:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/53adb62476514c28a7af4afb415d02b7fabff352?source=rss" target="_blank" rel="noopener">中学生が教師に暴力・暴言　ストレスなどから１人退職　５人が相次ぎ長期休養　京都市(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 19:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/95fb8559093da01b95b8b451e64598423853ed59?source=rss" target="_blank" rel="noopener">死亡ひき逃げ事件　関与したとみられる２０代男性から事情聞く　大阪・和泉市(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 19:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/131b0deec443114965e23b958fbd982c1d457472?source=rss" target="_blank" rel="noopener">朝日放送テレビのイベントチケット販売などの外部サービスに不正アクセス　のべ９万３千人の個人情報漏えい　(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 19:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d3af28a8110faedb3cbbaea5842947eee26ae22a?source=rss" target="_blank" rel="noopener">「神の取次者」自称する男らの裁判　主犯格の男に拘禁刑５年求刑　１０代男性を監禁などの罪(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 18:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0fc130499616e60bf31da9260b76fa5a47e08cbd?source=rss" target="_blank" rel="noopener">建設中のマンションから落下　２７歳男性死亡　安全装置を装着せず(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 18:27</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/78cbd1c206382388714dc5194e4b50a9f8dcff75?source=rss" target="_blank" rel="noopener">ＮＴＴ西日本　全国１９１大学が導入する「証明書発行サービス」で情報漏えいか　サービス緊急停止(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 18:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9e8cb2b169bfa814d00fee7ed5609e92cece271c?source=rss" target="_blank" rel="noopener">“イベント中止でもチケット代金の一部は返金しない”　販売規約めぐり判決(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 17:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/763ca10b4427d9c02a91841ca1c8a134bfccf858?source=rss" target="_blank" rel="noopener">【年末年始】近鉄と京阪は終夜運転　関西の鉄道各社のダイヤは(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 17:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b17dfcfabb12036005958291b706e327861c4ca0?source=rss" target="_blank" rel="noopener">【週イチのアマモト】あなたの家事の値段はいくら？　「専業主婦」の年収換算額・家事をめぐる裁判も　現状と課題を徹底解説(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 17:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a91fd271b8d1d6c85ffb90066b0480e79761048b?source=rss" target="_blank" rel="noopener">「のぞみ」増便　夜行新幹線「ルミエールエクスプレス」も最繁忙期に運転へ　ＪＲ各社が来年３月のダイヤ改正発表(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 16:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/753fad2c42b7f6c1c0827df975c21929526d8dca?source=rss" target="_blank" rel="noopener">枚方3歳児虐待死　市の対応を検証する会議が23日開始　年度内に取りまとめへ(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 14:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a28f1bd9a143e5797b0e776564de5edeb71ae8c6?source=rss" target="_blank" rel="noopener">男性死亡ひき逃げ事件　関与したとみられる車発見し２０代男性に聴取　大阪・和泉市(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 13:47</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5d6c115b6e28048d6304908626f6e52274e95388?source=rss" target="_blank" rel="noopener">社員寮で同僚男性をバールのようなもので殴り殺害した疑い　建設作業員の４４歳男を逮捕　大阪・河南町(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 12:29</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/54ce32bef3313c50e91ca3d9269b1653f66d3aad?source=rss" target="_blank" rel="noopener">ラグビー選手が道頓堀で暴力行為か　男性に数発殴りかかる様子の動画がＳＮＳに拡散　「花園近鉄ライナーズ」が経緯確認中(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 12:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/13773c1577c4f7d840b5b21e8c0ece50ef2465fa?source=rss" target="_blank" rel="noopener">冬限定の露天風呂「仙人風呂」　川の水を引き入れ４２度前後に調整　和歌山・田辺市の川湯温泉(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 12:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b5b3419f05c86cfbbc295c012fa3be555268a732?source=rss" target="_blank" rel="noopener">【速報】兵庫県知事の給与カット条例案が否決に　１年半の「継続審議」から決着　元県民局長の私的情報漏えい問題で(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 12:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/43a4023bba273f56d6be4436062fc4c066f9547e?source=rss" target="_blank" rel="noopener">「昼間働いている者です」「店長の知り合いです」”ニセのコンビニ店員”の手口で窃盗繰り返したか　２６歳男を起訴「バイトで得た知識を活用しようと…」(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b6a2e3072ea062001d3aa793a2ef5e27dbea7816?source=rss" target="_blank" rel="noopener">お得な食品や日用品も狙える！大阪の一等地にクレーンゲーム専門店がオープン　初日から200人の行列、子どものお菓子を取りに来た人も(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bc975da13f980205f74ee6225639a51b7b208684?source=rss" target="_blank" rel="noopener">“晩冬の季語”三寒四温が初冬で･･･“ゴジラエルニーニョ”によりむこう１カ月は気温高めか【気象予報士解説】(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 11:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7fe75736373e31d4a09fbd2e61719d34ec90694b?source=rss" target="_blank" rel="noopener">中学校で生徒約10人が教師に暴力や暴言　1人退職5人長期休養　京都市(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 11:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7f24be06933e55129d5bbb22c39c05229fc689c9?source=rss" target="_blank" rel="noopener">バールのようなもので殴り男性殺害か　44歳建設作業員の男逮捕　大阪・河南町(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 10:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/39d6d73bfffe7a6ede8b4720899c2e161487758c?source=rss" target="_blank" rel="noopener">【速報】ラグビー　リーグワン２部の花園近鉄ライナーズ　所属選手に関するＳＮＳ上の動画について声明を発表(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 02:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4a5f0fa9ca2b80bd5a0ac836c67ec8d52bc6df8f?source=rss" target="_blank" rel="noopener">「安全配慮義務を怠った」と遺族が約９５００万円の賠償求めて提訴　新人女性警察官 柔道訓練中に死亡(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/abc752425de73058564c5313030ab47dd10a4666?source=rss" target="_blank" rel="noopener">交番に火のついた爆竹投げ込みか　中学３年生の男子生徒を家裁送致　迷惑行為「少林寺レーシング」で府内初検挙　京都府警(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/aced32f5b5f7a04a9b9916fd660f1f8640286328?source=rss" target="_blank" rel="noopener">高校生が検察官の仕事を体験　なりきって取り調べも　大阪地検(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/40a0b097afc6b99fb1cdbb318be6faa7b97236a6?source=rss" target="_blank" rel="noopener">竹中工務店元所長が大屋根リングの柵工事でも起訴内容認める　万博めぐる背任事件裁判　「自宅リフォームのため水増しを指示」検察が指摘(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/adb5d09f1d2ed449f0170a1c079e738da97709c6?source=rss" target="_blank" rel="noopener">兵庫・相生湾でカキの水揚げ本格化　ぷりっぷりの冬の味覚(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4de3db1188f346031d151282d7a81a064ea4533a?source=rss" target="_blank" rel="noopener">年末年始の新幹線予約ピーク　下り１２月２９日（火）　上り１月３日（日）(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 18:27</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b7be5273b582cb259584bf854f9679fb423e0bf0?source=rss" target="_blank" rel="noopener">「アーモンド効果」１５商品が値上げへ　来年２月１日から　江崎グリコが発表(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 17:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/668571776512a60e97e0f2a69a73c2b45743eb01?source=rss" target="_blank" rel="noopener">【速報】京都市山科区で約４２２０軒が停電(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 16:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/752e8e5fde735e888251ee0aa632dfd5c1d12c7e?source=rss" target="_blank" rel="noopener">折りたたみナイフを首元に突きつけ「殺すぞ」　後続車に煽られたと邪推し脅した疑いで６５歳男を逮捕(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 15:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/43b1eff657dcb67bbd6436bc93fa73adc3ad4283?source=rss" target="_blank" rel="noopener">インフルエンザ「注意報」レベル上回る　大阪府で今季初(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 15:29</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dc783cd8f69b205a5e0187eae8fe3127865a9324?source=rss" target="_blank" rel="noopener">新人女性警察官が柔道訓練中に死亡　「安全配慮義務を怠った」遺族が約9500万円の賠償求め提訴　(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 14:47</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/acbdf75f0caac7e9241c9130b554365a4f990886?source=rss" target="_blank" rel="noopener">【速報】後続車両に煽られたと邪推しナイフを持って「殺すぞ」などと脅したか　６５歳の男逮捕　東大阪市(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 14:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/46e87413e0f1c412116ef3af914dca76376c2b57?source=rss" target="_blank" rel="noopener">竹中工務店元所長が万博・大屋根リング関連工事の代金水増し請求の起訴内容認める　検察「自宅などのリフォームのため」と指摘(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 13:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/702cac31486030f32c50b24ee1666bd56480b989?source=rss" target="_blank" rel="noopener">国宝・彦根城で年末恒例「すす払い」　長さ２メートルの特製ほうきで１年の汚れを落とす(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 12:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ff1495f3dfbbed9770293cb8cba7e699aa0f3c4e?source=rss" target="_blank" rel="noopener">世界最小「コガタペンギン」の赤ちゃん公開　体重３７．５グラムで誕生しすくすく成長　アドベンチャーワールド(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 12:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c994a04c0bebc618bd030933b7108b5ae623581f?source=rss" target="_blank" rel="noopener">レッカー車が電柱などに衝突し３人が重軽傷を負った事故　運転手の男性を書類送検　「フェード現象」が原因か　神戸・灘区(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 12:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4ac2821583349de13bf505d531e8140a5530544f?source=rss" target="_blank" rel="noopener">下半身露出して小学生女児２人の後ろをつけたか　公然わいせつ容疑で会社員の３7歳男を逮捕　目撃者が交番に届ける　(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 11:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/55418ed0de2d8ab488bfc191b69a27251215eadb?source=rss" target="_blank" rel="noopener">神戸のポートライナー　１日速く始発から通常ダイヤで運行再開(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 09:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0f4b7a73b0cf96cce7178bc429c1a3006de37117?source=rss" target="_blank" rel="noopener">大阪・河内長野市の山林で無許可の大規模造成工事　業者は18回の勧告に従わず、吉村知事「停止命令に向けて動く」(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3f0543e2f33a74c0fc9927d415aef3d8da911562?source=rss" target="_blank" rel="noopener">幻想的な夜の植物園を散策　京都府立植物園で紅葉ライトアップ　「秋のナイトガーデン」１３日まで開催(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 21:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c6605bdcbd006eecdd95d1ccd3488165747990d6?source=rss" target="_blank" rel="noopener">「赤信号は止まらないルールがあった」　原付バイクで集団暴走か　少年ら６人検挙　京都・城陽市(ABCニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 19:42</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

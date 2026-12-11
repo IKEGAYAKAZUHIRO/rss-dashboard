@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-12 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">日経新聞</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://assets.wor.jp/rss/rdf/nikkei/economy.rdf" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOCC062PC0W6A201C2000000/" target="_blank" rel="noopener">人材難も後継難も、答えは現場にある　日本公庫・田中一穂前総裁</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA115HK0R11C26A2000000/" target="_blank" rel="noopener">防衛財源なお不安　税収の上振れ頼み色濃く、法人増税の時期みえず</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 02:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOCD272160X21C26A1000000/" target="_blank" rel="noopener">フランス発祥の認知症ケア「最期まで立つ」　ユマニチュード広がる</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 02:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA119RZ0R11C26A2000000/" target="_blank" rel="noopener">指先に針で血糖値測定、検査薬の市販解禁へ　厚労省部会が了承</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 19:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOCC104ZB0Q6A211C2000000/" target="_blank" rel="noopener">小池都知事、法人事業税の国税化に反発　「地方税とは何かという話」</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA117WM0R11C26A2000000/" target="_blank" rel="noopener">学生の学修成果、3月までに大学が証明　就活での活用へ政府新指針</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 18:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA117QE0R11C26A2000000/" target="_blank" rel="noopener">27年度の雇用保険料率1.35%に　厚労省の部会が了承</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 17:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA10A8H0Q6A211C2000000/" target="_blank" rel="noopener">原油タンカーの再保険肩代わり、LNGも対象に　改正法が成立</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 17:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUB116CW0R11C26A2000000/" target="_blank" rel="noopener">証券会社への不正アクセス、11月は前月比1.9倍　金融庁</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 16:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA114LC0R11C26A2000000/" target="_blank" rel="noopener">最先端AIのリスク評価、国際ルール整備を　経団連が提言へ</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 16:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA115BE0R11C26A2000000/" target="_blank" rel="noopener">防衛財源、不足分は国民負担視野　有識者報告書案「透明性高い議論を」</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 15:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA0320W0T01C26A2000000/" target="_blank" rel="noopener">中傷投稿前に警告表示、SNS事業者に要請へ　対策不備なら行政指導</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA111IC0R11C26A2000000/" target="_blank" rel="noopener">産科医療機関を「補助金で支援」　出産費用ゼロ制度巡り上野厚労相</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 12:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA10B1P0Q6A211C2000000/" target="_blank" rel="noopener">国家公務員「氷河期世代」150人ほど中途採用へ　人事院が27年度</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 11:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA111PG0R11C26A2000000/" target="_blank" rel="noopener">人口総合戦略、年内の策定見送りを表明　城内経財相「丁寧に検討」</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 11:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA10AH60Q6A211C2000000/" target="_blank" rel="noopener">円一時161円台後半に下落、片山財務相「ちゅうちょなく果断な措置」</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 10:23</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA26AXT0W6A121C2000000/" target="_blank" rel="noopener">リチウムイオン電池含有、廃棄する企業に明示義務　火災多発受け</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQODL0842A0Y6A201C2000000/" target="_blank" rel="noopener">FRBはホワイト職場？　元主任エコノミスト、経済学から日本の財政分析</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOCD082W50Y6A201C2000000/" target="_blank" rel="noopener">フリーランスの労災、発注側に報告義務　「社員と作業場所同じ」が条件</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOGN0805S0Y6A201C2000000/" target="_blank" rel="noopener">米消費者物価、11月3.7%上昇　ホテルなどサービスにインフレ圧力</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 23:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA100UP0Q6A211C2000000/" target="_blank" rel="noopener">企業向け政策減税、適用上位10社の実名公表へ　政府方針</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 21:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUB1034O0Q6A211C2000000/" target="_blank" rel="noopener">スルガ銀行不正融資、債務者との紛争解決へ　金融庁が中立機関指定</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 20:37</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA1051G0Q6A211C2000000/" target="_blank" rel="noopener">浜岡原発、長期停止の公算　「背信」が招いた審査凍結で原子力政策に影</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 20:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOCC10AJ30Q6A211C2000000/" target="_blank" rel="noopener">「公立病院の経営安定化を」　社会保障巡り国・地方が初協議</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 20:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA290XF0Z21C26A1000000/" target="_blank" rel="noopener">EVに追加課税、重量別で年4000円台から　2028年導入へ政府案</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 20:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA118SY0R11C26A1000000/" target="_blank" rel="noopener">就活内定は10月→7月に、政府新指針　早期選考の歯止め難しく</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOCC107I70Q6A211C2000000/" target="_blank" rel="noopener">東北企業の10〜12月景況感、2期連続プラス　AI・半導体関連堅調</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA102OR0Q6A211C2000000/" target="_blank" rel="noopener">消費減税の農家・外食支援は3000億円台　減収補塡や割引券発行後押し</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 17:49</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA103HK0Q6A211C2000000/" target="_blank" rel="noopener">中東の日系企業の黒字割合、8.5ポイント低下　ホルムズ危機が影響</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 16:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA09AKW0Z01C26A2000000/" target="_blank" rel="noopener">政府の人口戦略、策定を3月に延期へ　外国人政策めぐる調整に遅れ</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 15:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA077TF0X01C26A2000000/" target="_blank" rel="noopener">厚労省が生活保護の残薬削減　ケースワーカーが指導、薬局に持参促す</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA098KI0Z01C26A2000000/" target="_blank" rel="noopener">大企業の10〜12月景況感、プラス5.3に　2四半期連続で改善</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 09:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA076CW0X01C26A2000000/" target="_blank" rel="noopener">ローカル5Gの基地局移設、総務省が規制緩和へ　フィジカルAI後押し</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOGN09CQR0Z01C26A2000000/" target="_blank" rel="noopener">11月の米中古住宅販売、約16年半ぶり低水準　金利上昇が重荷</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 02:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOCD0828I0Y6A201C2000000/" target="_blank" rel="noopener">所得連動給付の対象「不適切」60%　経済学者、支援絞り込み求める</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 02:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA09COB0Z01C26A2000000/" target="_blank" rel="noopener">重要鉱物の特定国への依存脱却、G7が目標設定　ガリウムは50%</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 00:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA099570Z01C26A2000000/" target="_blank" rel="noopener">介護報酬「物価と賃上げ対応へ毎年増加を」　事業者が首相に要望</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA0841W0Y6A201C2000000/" target="_blank" rel="noopener">原子力規制委、浜岡原発不正で中部電に追加検査へ　再稼働審査を凍結</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 18:48</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA08BI50Y6A201C2000000/" target="_blank" rel="noopener">妊産婦に現金給付、正常分娩なら2万円　出産費用ゼロへ厚労省案</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 18:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA098RB0Z01C26A2000000/" target="_blank" rel="noopener">所得連動給付、3分の2を国が負担　政府が全国知事会などに提示</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 18:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA095MM0Z01C26A2000000/" target="_blank" rel="noopener">EU向けの鶏肉輸出、再開へ　鳥インフルの発生地域外が条件</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA0961M0Z01C26A2000000/" target="_blank" rel="noopener">厚労省審議会、65歳で始まる「前期高齢者」の見直し提起　若返りを反映</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 17:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA095CM0Z01C26A2000000/" target="_blank" rel="noopener">生活保護、紹介状なしの大病院受診に料金負担求めず　厚労省</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 17:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUB0930K0Z01C26A2000000/" target="_blank" rel="noopener">生保の安全網、政府補助恒久化へ　保険業法改正で金融審</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 17:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOCD0799U0X01C26A2000000/" target="_blank" rel="noopener">食品価格「消費減税分下がらず」68%　経済学者、効果を疑問視</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 17:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOCD0871O0Y6A201C2000000/" target="_blank" rel="noopener">所得連動給付は労働供給を増やすのか？　経済学者50人の回答一覧</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 17:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOCD086ZX0Y6A201C2000000/" target="_blank" rel="noopener">所得連動給付「勤労者の5割以上」は適切か？　経済学者50人の回答</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 17:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOCD086WB0Y6A201C2000000/" target="_blank" rel="noopener">消費税減税で食料品価格は十分下がるのか？　経済学者50人の回答</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 17:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOUA095KM0Z01C26A2000000/" target="_blank" rel="noopener">国家備蓄原油、放出後初の買い戻し分が10日に到着</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 16:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.nikkei.com/article/DGXZQOCC090KB0Z01C26A2000000/" target="_blank" rel="noopener">笹川環境相、群馬県知事・前橋市長らと面会　クマ出没巡り意見交換</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 16:00</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

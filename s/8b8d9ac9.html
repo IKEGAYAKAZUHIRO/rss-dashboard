@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-12 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">めざましmedia</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/fujitv/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ace5ccda89c5631615ed3f1024c81df884a06f18?source=rss" target="_blank" rel="noopener">ディーン・フジオカ「なまはげ!」などとポンコツ解答連発!タイムマシーン3号が必死のフォローも…最後は永野と“寸劇”アクション対決(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 23:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/24f6e779c3b6fa4818e87ddfc301ced5be8cbf8a?source=rss" target="_blank" rel="noopener">広瀬すず ルイ・ヴィトンまとったほほ笑みショット公開!リラックスムード漂う自然体な姿に「笑顔が最高」「素敵」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 21:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c425ee9be0bb37ccfb96f7d0e077d5537a96c849?source=rss" target="_blank" rel="noopener">大型免許取得のつるの剛士 念願の大型トラックを初運転!スーツ姿でハンドル握り満面の笑み「あまりの快適さにとにかく驚き」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 20:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3b0cc1bc17614fede0218d57c66767f0e0a59085?source=rss" target="_blank" rel="noopener">NiziU・RIMA 自作アート使ったスタンプ制作の裏側を公開!自室でオリジナルキャラクターと向き合う姿に「天才」「才能がありすぎる」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 20:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/65cfe55545ee390f6c7f01650334fc44abc0811d?source=rss" target="_blank" rel="noopener">4歳女の子が97歳ひいおじいちゃんを“プロデュース”!?ヘアカットからリップまでフルコースのメイクごっこに「電車で声上げて爆笑」「一生見てられる」【激かわキッズ奇跡の瞬間】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 20:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e172196a3c4486ee9e068e18be4774fc212f94fe?source=rss" target="_blank" rel="noopener">中川翔子 1歳双子兄の“絶望”ギャン泣きが可愛すぎる!おそろいアンパンマンコーデでおもちゃを取り合う対決姿に「懐かしい光景です」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 20:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5e7cfa71f65f9ea4bc107432f476df7df709cfae?source=rss" target="_blank" rel="noopener">川栄李奈 センス光る自宅クリスマスツリーを披露!ぬくもりあふれる幻想的空間でホリデームード満喫「楽しいねぇぇ」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 20:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9a5b5efa1ab3f6106958f0da05a69415150cdb48?source=rss" target="_blank" rel="noopener">話題俳優・小林虎之介 初フルマラソンで“ランナーの壁”破る好タイム達成!曇天吹き飛ばす満面の“晴れ晴れ”笑顔でメダル手にする姿公開(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 19:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c9c94d0b9b76c9f1a80ccae8ecc194c9676b0373?source=rss" target="_blank" rel="noopener">菊地亜美 6歳長女＆1歳次女の“おそろい”ショット公開!姉と同じおもちゃにハマる妹の姿＆夫からのプレゼントにほっこり(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 19:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a289f8222aed6543ed10644d94b143d35d5d45d8?source=rss" target="_blank" rel="noopener">エルフ荒川 母“顔出し”親子ツーショットを公開!肩を寄せ合ったリラックスムード満点の仲むつまじい姿に「すごくいい写真」「笑顔素敵」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/18db40a66c79562c78601325e3d24305ffdfea92?source=rss" target="_blank" rel="noopener">草刈正雄の長女・紅蘭 広々自宅＆庭彩るクリスマス装飾を披露!上質な雰囲気広がる空間で7歳娘がくつろぐ姿に「めちゃくちゃお姉さんに」と反響(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 17:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7ef3c3dba119dd927d17cb0e104662ddad73aab2?source=rss" target="_blank" rel="noopener">森泉 自宅に咲いた大輪のハイビスカスを公開!季節外れの開花も南国ムード満点な笑顔を見せた姿に「お似合いです」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 17:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/67a31b941e4cf42dd6d7b72b0d62da71d909d433?source=rss" target="_blank" rel="noopener">高橋英樹（82） 豪快“肉厚ヒレステーキ”夜ご飯公開!インパクト抜群たっぷりキノコと焼き上げたボリューム満点メニューに「大満足でした」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 16:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a10a6b56068cb0818e045602866a54fa4aacfa12?source=rss" target="_blank" rel="noopener">内山理名 1歳我が子が「かわいいね!」と絶賛 部屋に飾ったクリスマスツリーを公開!季節感漂うオシャレ空間に「とても素敵です」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 16:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/075ebd72f9c0daa1963565dd2cb89b48c33c75f5?source=rss" target="_blank" rel="noopener">財前直見 故郷大分で“両親顔出し”干し柿作りの様子を公開!広々とした作業場に鮮やかな柿がずらり「豊作ですね」「羨ましい」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 16:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b4b78ddf1f06adbe548d6912004e3b1b33661f54?source=rss" target="_blank" rel="noopener">近藤真彦 “大切な存在”との再会ショット公開!癒やしとかわいいが渋滞する様子に「マッチ若返ってる」「尊い 拝んどこう」と反響(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 15:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/beb71b9e77b160ab4005d742356cffdf94257ff9?source=rss" target="_blank" rel="noopener">木村沙織 “そっくり”3歳長男の抱っこおねだりポーズ公開!花火大会での“おそろい笑顔”の親子ショットに「前髪かわいい」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 15:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6c086dfe4ed375b3eca176ead3932760a9bdd655?source=rss" target="_blank" rel="noopener">山口もえ 井上和香の2歳息子を抱っこ!安めぐみが撮影した“念願のツーショット”を公開「やーっと逢えた!!可愛かった!」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 14:34</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e43c125fa0570c6c723988bc8dc8a3b3dc22baaa?source=rss" target="_blank" rel="noopener">岩崎宏美 広々自宅で2歳孫＆息子＆愛犬の幸せ家族ショット公開!笑顔あふれるにぎやかな誕生日会の様子に「ステキなファミリーだ」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 14:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4d68633d7f0dd94d818a8d972dd655e03ce01b9b?source=rss" target="_blank" rel="noopener">【訃報】北村総一朗さん（91）死去 入院前日 最後の仕事で語っていた『踊る大捜査線』への思い(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 14:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e5c8a6dbe3edfdf6b80acdd583840b72ebb65218?source=rss" target="_blank" rel="noopener">【ディズニーストア】ミニー＆デイジーがきらめく瞳に!エスター・キムが描くポップでガーリーなトートバッグやキーチェーンなど新コレクション発売(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 12:49</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f12f437885fbe28957943c978e92b9cd13b01bb7?source=rss" target="_blank" rel="noopener">ファミマ×ロッテ「クランキー」初コラボ!香ばしいサクサク食感を再現したチョコレートの菓子パン＆焼き菓子などが新登場(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 12:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8c300b76b96667f8fcf9bf22489a968046d44d0c?source=rss" target="_blank" rel="noopener">齋藤潤×水沢林太郎×INI・木村柾哉 『高校生家族』で共演の3人が「目出鯛高校放課後トーク」を公開!香取慎吾の制服姿に家屋が揺れた!?(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/656cea4238be1122cfec47b354ea5c0853adc91c?source=rss" target="_blank" rel="noopener">吉川愛 至近距離の自撮りショット＆肩落としニット姿も!学園祭オフショット20枚公開に「もはや写真集」「大人愛ちゃん炸裂しまくり」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 21:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5f0326b3b6978c140fed6addd00cf05b3a126fbb?source=rss" target="_blank" rel="noopener">「靴まで徹子!」吉岡里帆 役へのこだわり詰まったお茶目な撮影裏側を披露!レトロ感じるオフショットに「雰囲気が出まくってます」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 21:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/47f7fad03071af3880b5db0b930d84038d8f5cbe?source=rss" target="_blank" rel="noopener">生見愛瑠 ハワイでショートパンツの肌見せコーデ披露!大自然を背にした美スタイル際立つショットに「見とれる」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 21:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/adf827fd8335bbdfa54b85ac511a878e2016ba55?source=rss" target="_blank" rel="noopener">後藤真希 ラフな巻き髪の“超至近距離”ショット披露!画面いっぱいに映し出された透明感あふれる素肌やおちゃめな表情に「女神かよ」「宇宙一」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 20:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1fedb7550558f25db39b31f9a32be3be33069d4e?source=rss" target="_blank" rel="noopener">川﨑麻世 “クリスマスプレゼント”に購入した新車を公開!車内で妻との“プリクラ風”ラブラブショット＆自動駐車シーンも(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 20:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d28cab7685fbce2bd8e78f4955471b26d26ef791?source=rss" target="_blank" rel="noopener">研ナオコ 55年前競艇選手にスカウト!?ジャージ姿でボート乗りこなす若かりし頃の姿に反響「カッコいい」「選手かと思った」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 20:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bc6f5ca768a3cdf0355a5771618dc93618d92d0d?source=rss" target="_blank" rel="noopener">「アリエッティの世界観」井上咲楽 大自然に囲まれた実家でスパイスカレー作り!温かみに満ちたキッチンの様子に「帰りたくなる理由がわかる」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/39026d2d822e0f4443f185cf6502c357a370b5ef?source=rss" target="_blank" rel="noopener">りんたろー。「パパより相方に懐いてる」3歳長男と相方・兼近の仲の良さに嫉妬!?まさかの“急成長”エピソードに「さすが元シッター」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d7a14b285d8fb941fbdb4ab0144e8f599acf9ccb?source=rss" target="_blank" rel="noopener">「仲良しすぎる」藤本美貴 夫・庄司智春との“こっそりペアルック”姿を公開!夫も思わず笑ったお茶目なサプライズに「こんな夫婦になりたい」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 18:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b61ed42fd86a0e0c3db86ff8db4214d95b06fc62?source=rss" target="_blank" rel="noopener">鷲見玲奈 ミニ丈のゴルフウェア姿を披露!南国感漂うコースの中で笑顔を見せる姿に「お似合いです」「パープルのコーデかわいい」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 18:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7fd31f8db096e121d990b07af10c91e3f93b49f3?source=rss" target="_blank" rel="noopener">藤本敏史 娘2人との仲睦まじいお出かけショット公開!サラサラ茶髪が印象的な長女との2ショットに「子供こんな大きいの!?」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 17:38</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/92b6fa3d5dc1a212e3674018951857c0f59151ae?source=rss" target="_blank" rel="noopener">【新カット解禁】乃木坂46・岡本姫奈 初水着＆ランジェリー挑戦で話題の1st写真集から花に囲まれてウキウキな様子に注目の先行カット第2弾公開(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 17:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c2cdd58cb327ba1dbe4cc9b21bab0e9462fb3e5c?source=rss" target="_blank" rel="noopener">芦田愛菜＆高橋文哉に「たまりません♡」「かわいくてありがとう」と反響!高橋のソロショットには“あるゲーム”を想像する声も『南田南弁護士は天才肌』(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 17:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1ee875873ce52a38a77da769c7a074e2ae627ff0?source=rss" target="_blank" rel="noopener">市川團十郎 麗禾＆新之助がまるでカップル!?東京の夜景をバックに寄り添う2ショット公開 絵になる姉弟の姿に「笑顔とても素敵」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 16:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/faeeab049c33540b40f3a5e8df581bcfc2a8a0d5?source=rss" target="_blank" rel="noopener">「重ね着検定1級」浜口京子 オシャレ私服姿に反響!デニム×異素材の“技ありコーデ”と上品な小物使いに「全てのコーデが完璧」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 16:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9b3722d05668b341d5a1ea4a2f0cb6829ca484c0?source=rss" target="_blank" rel="noopener">芳根京子、本田響矢、Da-iCE・大野雄大＆花村想太の姿に「響矢くんの歌がうますぎ」「泣きそうです!」と大反響!『波うららかに、めおと日和』(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 16:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f3f760d478be4d99b1c1fbe02e91e5e4d5524615?source=rss" target="_blank" rel="noopener">伊藤蘭 自宅を彩る“大人な”クリスマスツリー公開!フレッシュリースも飾った落ち着いた素敵空間に「憧れちゃいます」夫は水谷豊(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 15:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d6d2e6a3f9b9a50dc747b499c0d7e9559423b362?source=rss" target="_blank" rel="noopener">西野未姫 2歳長女が初のアンパンマンミュージアムに大興奮な姿を公開!“ドキンちゃんコーデ”で遊ぶ様子に「うれしそうなのが伝わる〜」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 15:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0d0491df25fc348373bb6a1524a7186a7f601d16?source=rss" target="_blank" rel="noopener">江口洋介 “宮沢兄弟”と笑顔のオフショット公開!SNS「エモすぎますって…」「泣けます」さらなる共演シーンに期待の声も『救命病棟24時』(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 15:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f16f1b2a103ccfa858ffa744bd7362d240edeac9?source=rss" target="_blank" rel="noopener">2児の母・白石美帆 ママ友と作ったクリスマスリース公開!センス光るシンプルな仕上がりに「本当に素敵」「綺麗」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 14:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0770b496a8480be79fe57448fd012a2515243608?source=rss" target="_blank" rel="noopener">Stray Kids 日本食愛が爆発!スンミン「ひつまぶしは人生」ハンは好きな寿司ネタを「とにかく魚でした」と珍回答!?全員で大好きな味の堪能も(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 14:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/927eeecf7c81b3924d1e63b602cc7650551dfe91?source=rss" target="_blank" rel="noopener">相田翔子 まるでお店のよう!?オシャレな自宅ご飯を公開!華やかな花柄食器で統一した食卓に「どれもこれも美味しそう」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 14:14</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/059e0b2fdcb69bbdf1859e65546417a620faccd7?source=rss" target="_blank" rel="noopener">紀ノ國屋の福袋2027が登場!新年を華やかに祝う限定カラー保冷バッグ付きの豪華お年玉袋＆ニューイヤーハッピーボックスが数量限定で販売(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 13:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c64a86c127d964a4de1da3308ac1906757d267f4?source=rss" target="_blank" rel="noopener">スヌーピーたちが可愛い日常雑貨に!“新しい好き”をテーマにした新作アイテムがアフタヌーンティー・リビングで1月1日から発売(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 12:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f22743cd3db7b61d9945f6e7ec9e7de6bff67ea2?source=rss" target="_blank" rel="noopener">『映画ちいかわ』ロッテルダム国際映画祭への出品が決定!『FNS歌謡祭』でも話題になった“リズム感のある者たち”など新場面写真も解禁に(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/11be06be825d3b1b428e808ea95d7d07ed9e6f6e?source=rss" target="_blank" rel="noopener">≠ME 新メンバーの魅力とギャップを指原莉乃とメンバーが明かす!新体制にリーダー蟹沢萌子は「2027年、≠ME旋風を巻き起こします」と期待(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 22:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a761a56fb961d652aa76c4608e832e2263aae3a7?source=rss" target="_blank" rel="noopener">ドランクドラゴン塚地 セリーヌのバッグでちいかわ推し活ショット公開!日によってマスコットを付け替えている様子に「集めてますねぇ」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 21:42</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

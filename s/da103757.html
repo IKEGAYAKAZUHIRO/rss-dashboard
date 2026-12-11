@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-12 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">房日新聞</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/bonichi/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5f7886ceeb1d7fdaf2d29e96b9d20bc36672fee9?source=rss" target="_blank" rel="noopener">チア世界大会の出場決める　館山の「エヴァライズ」（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9a76683d6151c466038e3ca523a7051500db4701?source=rss" target="_blank" rel="noopener">青木園芸のアジサイに優秀賞　東京・大田花き市場の「今年の花」　南房総市からの受賞は2年連続（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c9ffa6b184bb89ab218e4f1355b31028f1644281?source=rss" target="_blank" rel="noopener">小さなキャップで命を救おう　館山市の房南中生徒会が3500個集めワクチン支援（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3c26c1f467ded97129befc0e4d5d347723739f31?source=rss" target="_blank" rel="noopener">クジラの漂着から海を知る　館山でシンポジウム　専門家が原因や生態解説（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/79b6f22ddac1e7df84c3edbdf8080bcde20d74e6?source=rss" target="_blank" rel="noopener">夢諦めず挑戦続けて　元アナウンサーの安房高教諭・安藤さんが千倉小で講演　南房総（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a4b8b580189e9ccce7790ebdd783fd01070904f7?source=rss" target="_blank" rel="noopener">ウクライナ文化を応援　鋸南のカフェで27日までの土・日曜に美術品などの展示会（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f1f4e10e45450c45c37fb855a3f9f392130ae699?source=rss" target="_blank" rel="noopener">那古寺の夜に新たな光　学生ら制作の行灯点灯　住民100人が明かり楽しむ　館山（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/159c7e31f9c77d5587f0fa2326eb658df8e21075?source=rss" target="_blank" rel="noopener">CF活用し2事業に寄付募る　館山市（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9414840e256660e04d5b6a543be1529a43138bd1?source=rss" target="_blank" rel="noopener">新年の縁起物レンコン収穫最盛期　南房総・鴨川（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fbd5ccc52484d7c862449b4271828443fa5b43d2?source=rss" target="_blank" rel="noopener">館山のキッズミュージカル、27日に4回目の発表会　本番に向け稽古に熱（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4ebf7a5c2cab527ae06fa484ce201589970d420c?source=rss" target="_blank" rel="noopener">最後の「房ッチャ」熱戦　生徒と保護者ら100人交流　館山市の房南中学校（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-06 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/73988407b2dfb7dbc8c1a3c55ff6ead18f3e4cbe?source=rss" target="_blank" rel="noopener">自社の強み生かしブランド力向上へ　館山商議所のセミナーで7事業者が成果発表（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-06 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b8ccfe10efdedcb86ec6372804be7b59eda2d054?source=rss" target="_blank" rel="noopener">サクラの花びらに夢を乗せ　高校生や親子らがアート制作　館山の房州第一ビル（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/25101546838084ee7ff95fb4c4009426bbe9fb42?source=rss" target="_blank" rel="noopener">一般社団法人よもぎが取り組む地区自然保護計画が国の自然共生サイトに認定される　鴨川（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/799cf9778f0bd07b1b1ef66bbc1c3fedfa6adb8f?source=rss" target="_blank" rel="noopener">骨ごと食べられるコノシロ　鋸南の水産加工会社が県と共同開発　フライで学校給食に提供（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/81e2632103cb0252b976a2f672b0df5bee6a93aa?source=rss" target="_blank" rel="noopener">全日本パークスタイル選手権初代女王に　スケートボードの田口音羽選手（館山）（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cb4909408e8da180640009b7458474a5812fdd16?source=rss" target="_blank" rel="noopener">独の旅職人「ジャーニーマン」再び　南房総の建築会社で2度目の受け入れ　日本文化や技術に触れる（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ecfdb8a3b8bb568f1db2abea3d3cfcf6bb63db39?source=rss" target="_blank" rel="noopener">新収蔵資料79点を展示　来年2月7日まで　館山市博（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dcba68bbc201d7d299b7ac40630c357c806a6d22?source=rss" target="_blank" rel="noopener">最優秀賞に鈴木さん（鴨川）　ふるさと農山漁村写真コンクール　入賞25点決まる（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c31d5541e95d1f934a7e93ad3bed9d53a1663483?source=rss" target="_blank" rel="noopener">産業まつりに1万5000人　地元や友好都市の特産品満喫　南房総（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/53e6850f67064e039dd403213315869579afa252?source=rss" target="_blank" rel="noopener">南房総市発足20周年　記念式典に100人　渡辺市長「新たな時代切り開く」（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/23ed61964c7fdb7f2ca857d9d7582f279491c0ce?source=rss" target="_blank" rel="noopener">ミツバチ、房州で越冬　北国から続々と巣箱搬入（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d8fbd3621a438f2e3fbfe891430e3df0fa45dab3?source=rss" target="_blank" rel="noopener">浮世絵でまちおこしへ　山本さんを地域活性化起業人に委嘱　鋸南（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7e2f223d1570c61b2d450d75fc80cefbbab9ea43?source=rss" target="_blank" rel="noopener">地元食材使った9種の鍋料理集結　12月12日に北条海岸で「南総ビーチナベー」　館山（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4b6d67deff4fea17316c2f3ce5d389379f4e9cae?source=rss" target="_blank" rel="noopener">帆船「みらいへ」3年ぶりに館山夕日桟橋寄港へ　12月3、4日に船内無料公開（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7470f9ff902940d9e70e178e8ad4181b7b1724ad?source=rss" target="_blank" rel="noopener">学びやに感謝　風船300個空へ　来春閉校の九重小で記念行事　館山（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/090a652c55c5bdb98f47ad45ae8b10cc4ef33913?source=rss" target="_blank" rel="noopener">企画からものづくり　南房総市の内房スバルソーイング　宿泊業者と共同で衣服製作、事業領域の拡大目指す（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2267eecfd2a3f5d52392d03f1a5828d1ace2259a?source=rss" target="_blank" rel="noopener">神々に一年の収穫報告　館山の安房神社で新穀感謝祭（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/06d00b9c81ff1cee20db2c8f81fdd19d551ef544?source=rss" target="_blank" rel="noopener">四條流石井派一門が庖丁式　高家神社の新穀感謝祭で　南房総（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/aba4609f108de9c73891dafd8f4434d98f0c4022?source=rss" target="_blank" rel="noopener">蔵に揺れる祈りのモビール　鴨川の古民家でインスタレーション展　個性豊かな4作家が参加　29日まで（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/09faea94d183ffaa6a781c36586afabcca2a4268?source=rss" target="_blank" rel="noopener">夕日を眺め、交流楽しむ　南房総市の原岡海岸でマルシェ、1000人が来場（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ef9bc5016ae790564a5fc6bca5f47bb523520456?source=rss" target="_blank" rel="noopener">角田氏（南房総）が出馬表明　県議選　鴨川市・南房総市・安房郡（鋸南町）選挙区（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5863f58fd463d44f602c7748a8f04d0452282895?source=rss" target="_blank" rel="noopener">大きな波に負けないぞ　館山市のサーフィン大会で地元の小中学生4人が挑戦（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 06:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f7e2d4b1c5665a0486336910f319ab471e019cac?source=rss" target="_blank" rel="noopener">吉良さんの白墨画、来生たかおさんの新作CDに　ケース内の小冊子表紙などに採用（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-24 06:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f21a45e73a1fd5f43975518ef12ef1c80e44cdab?source=rss" target="_blank" rel="noopener">安房相撲クラブ　男子団体で準優勝　女子個人で田中選手がV　県小学生相撲選手権（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-22 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e9b1b28c8f2fc9f864a5b5c71efdf2c17ec2bd80?source=rss" target="_blank" rel="noopener">夜の海辺彩るライトアップ　鴨川の前原・横渚海岸　にぎわい創出へ県が実証事業　来年1月末まで（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-22 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/605e843131f6f0da3dbb476061a49b83661d3a72?source=rss" target="_blank" rel="noopener">29日に産業まつり開催　千倉漁港周辺を会場に　南房総（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/76ff8aea784b12a092e5d3398637062b027396d6?source=rss" target="_blank" rel="noopener">「好き」貫き人生デザイン　水産庁の青木さんが母校で講演　館山市の安房高校（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-21 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1483e0f7603b61c7300a03e55e193d68c7feecbd?source=rss" target="_blank" rel="noopener">森市長が再選後初登庁　「築いた土台に花咲かせたい」　館山市（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 06:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/125af9588f6571ef3441cfc90d90df5c8520d932?source=rss" target="_blank" rel="noopener">鈴木さん（鴨川）2年連続最優秀　大山千枚田写真コンテストの入賞26点決まる（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-20 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cea76261354a0c6cb146ccc44fbcac7917c801d3?source=rss" target="_blank" rel="noopener">「アートを館山に根付かせたい」　アズマさんとティムさんのギャラリー開設1カ月　理想と現実の間で模索（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-19 06:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9ca87c691b575fc0a6f43f002aab085fce07fdf5?source=rss" target="_blank" rel="noopener">館山駅前に満開のサクラを　市民参加でビルに巨大壁画制作　来年2月に完成披露会（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-19 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/97cbd630d8ba265e59e44356c000b3f0e653acfa?source=rss" target="_blank" rel="noopener">地域おこし協力隊任期後の定住・創業　日本公庫館山支店がセミナー　9人が体験談など通じ理解深める（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-18 06:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b596ad465fa210bab89a267131872a4e474b7e1e?source=rss" target="_blank" rel="noopener">台風被害乗り越えた&#34;幻のバナナ&#34;　安房拓心高、無農薬・無暖房で栽培　生徒らが収穫を喜ぶ（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-18 06:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/50ac22a9ca041ba61f03d8b237d301af39aff562?source=rss" target="_blank" rel="noopener">森氏が再選果たす　館山市長選（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-17 06:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/978af9b45bb49a68c05e6075077ebbedb27893b0?source=rss" target="_blank" rel="noopener">建設の仕事に触れる　館山小で工事現場体験（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-17 06:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/06984ffd8589bb4189f1e43e084c082ce78c8828?source=rss" target="_blank" rel="noopener">21日に「教育の日」中央行事　表彰や講演会など多彩に　南房総（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-15 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/edc59291fb5bd19ddd8293a0fc8afa9e208ad463?source=rss" target="_blank" rel="noopener">安房地域への誘客促進へ　「南総沸騰計画」実行委が二つのイベント　4市町首長が来訪呼びかけ（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-15 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ea0c61faebb60ff0c3aaffda5ffbd629f8579353?source=rss" target="_blank" rel="noopener">師宣記念館で安房の名工展　伊八・義光・石翁の技巧光る55点　12月6日まで　鋸南（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-14 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c37caf6bb9f61a760b290c7f35e2740addcc2373?source=rss" target="_blank" rel="noopener">15日投開票　館山市長選（千葉県）(房日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-14 06:30</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>
