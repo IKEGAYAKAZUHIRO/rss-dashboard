@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-19 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">Google News 毎日新聞</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.google.com/rss/search?q=site%3Amainichi.jp%20%28%E3%83%9E%E3%83%B3%E3%82%B7%E3%83%A7%E3%83%B3%20OR%20%E3%82%BF%E3%83%AF%E3%83%9E%E3%83%B3%20OR%20%E8%A8%B4%E8%A8%9F%20OR%20%E5%BB%BA%E8%A8%AD%20OR%20%E5%86%8D%E9%96%8B%E7%99%BA%20OR%20%E5%BB%BA%E7%AF%89%20OR%20%E5%BA%81%E8%88%8E%20OR%20%E8%AB%87%E5%90%88%20OR%20%E5%88%A4%E6%B1%BA%20OR%20%E5%B7%A5%E4%BA%8B%29&amp;hl=ja&amp;gl=JP&amp;ceid=JP:ja" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE91ZXFrZmh2dnJhb0RobGxpTm41WWwxZXVwamlXVlY1SUNWVzVxcnM2UW9WOW13bDhudko5WlhfTGluM0pLeFFOd0hneHM5OHVPcW5PX1luWHBTZmZQWFc2ODF5YmlRYkZw" target="_blank" rel="noopener">来季OP戦 松井巨人は那覇で広島戦、工藤中日は日本ハム戦で開幕 甲子園は銀傘工事で無観客開催（スポニチ） - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 05:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE1FREZIb1FvbWdGV19mLXF0bFNwYmU3NV9lYlI3Nm5DLUdtRWVNVXJybVdhQy03UG8wUW5aclBuUmNzTEg1VG94MVpfMU1RRkx6SHRwR2lXTFRSalFzWFJfeXhyVTczX0p1" target="_blank" rel="noopener">知事、石木ダム建設「必要」 地元住民に「おわび」 ／長崎 - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 05:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTFB4RUZYaEs2a1NzOWhUbTZqeVJVZnROUFVGTzNJNXo5bElqTWhsRHFmdGFPS3dqWUJCaHpvdzcwVVRNTjZOT3h3QXh6azZWcWE5blJ4NGdHTGtRaFc1STZxS2JLSXVvbnlh" target="_blank" rel="noopener">知事、石木ダム建設「必要」 32年度めど 一問一答 ／長崎 - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 05:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE5xRk1TOFlFQ3puamhDSmhIY3ZtTlotWV9vSmVQSW9zc1BpcFNtY1F2SC1aVEg0X3ZWS1VGMXZxTmFxazhCRG1ZeTJ2eG13Z3p1Ty1EQXJXMVZNZTRyQXp3LUxhUFVTQkg2" target="_blank" rel="noopener">八潮陥没事故 復旧工事の現場 井林国交相視察 ／埼玉 - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 05:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTFBvbTFpRFFuUFhoRnV5RmRITnpSNlFhRkU2cUdGZ2x0c005Wm5Kci1iSUE0el9yc1Jod09Td0J0Y1NSbUNKM0FxWUVHa05laVhCSmttSHk5RmZJU0c2eEIzYzFMWFdWWGhD" target="_blank" rel="noopener">三田市・新病院、工事費39億円増 人件費や資材高騰 ／兵庫 - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 05:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTFA2dDEwZU5MRDVTb2JicHR3eWw5R0Nsd1dwOXdHcGtoT3JSVzdiSi03VWVHQkoyTGh0Skl2UXJPTnVIRHE1SlpEcmJDSmlBTG5lc2NHUi0xSmNqbW5tMmRITENvRlJkcmN6" target="_blank" rel="noopener">赤れんが庁舎の入館100万人突破 リニューアル後 ／北海道 - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE0xTjNRNHRIS2ZhRm9LOXFIbExzdFVMVXFOQndYOVJlbDVyazd4MzhYV1FJWVY1YzUtdndwVVpqeVB0b3Btek1abGZUSl9MS1RnUWQzX3B5djNrcERaRGtxeWNuQzNfOHp6" target="_blank" rel="noopener">埼玉「全裸男性」事件：全裸男性被告、懲役28年判決 さいたま地裁 - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 02:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE5xWEZSYlpKYTlfUlNZeEpJcVYtaE5iRk13V2NPQ015YmFvMGdCT2RKZ29oYmUwWVd2Mm51dHlXNTVPUEFkMWRLUzdrTnR1TE5ma1ExTUpJcEhSMEFyOEM4UFJEYlk5S09U" target="_blank" rel="noopener">「虹の松原」で倒木、小5死亡 佐賀県と唐津市に賠償命令 - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 21:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTFBIX2k2YzZzY3l6Z3ZwcEhiN2ZzYzduQ1h5ZTE0YzVjakczWU9qQ1VYbmtNRFJCMzlDcHNtNXRuaGtOZlFYZndrZ0EzUWRQNENUNXVWZUtjd2xMaFpKSXBDQUp0QUh2WmMy" target="_blank" rel="noopener">スマホデータ「違法」取得で起訴取り消し 運用議論深まらず - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 21:28</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE50TTNVTkF3ZEdCbkdWNUt5ak4tcUwzYkVqWnk5V3BCZUc5cGphY2F0SDMwSWhud2JUaHZYa29OT2ZOdjNyWEJPUzAtLXM5MnRtMW1VaEtvWktFV0s2aWp4aWxtZ0VKTDZL" target="_blank" rel="noopener">殺人など10の罪、被告に懲役28年判決 「衝動的」さいたま地裁 - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 20:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE1vM1JQN1NFZUF4aFNpMlYwWHdTVVAwcnhjbFVvZU41cmdkRmdhSVNqVHMtd0FacjBMLVBzNDIxU2l6Qm1vcG8tWWpUWnh6bnVFLTFteEltWl9wRWhWRkpYcjJRVkVfSXdz" target="_blank" rel="noopener">北陸新幹線延伸で新たに「着工調整費」 27年度予算案に6億円 - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTFBnemI3MHY5MWQ2NVNZRmRrY3A2clhHNm01UkJuNXFfUzk0UHRMeVVXLUJqT1FFSzdXMDZOMS1TUUxUeU9vUnk2MUc3LUVGZDloYlZrWWFuMXloQ2FpdWVuTFRLRFBTXzNi" target="_blank" rel="noopener">プレスリリース：光の祭典「TOKYO LIGHTS 2027」開催決定！（PR TIMES） - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 16:23</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE1hZDAxRVBEOWIxYVQtTDF1NENjRERXZ0ttSS0xN3VRMTJTa1JBaXlWZFBVWmE4M0FodEFJTzU0OC1DZkMwdUF3WHRFbjd5QWZ0cklBT2ZkUWh0T2t4aVJlTlVEUGNwajVN" target="_blank" rel="noopener">プレスリリース：CSTS Enterprises主催「アントニ・ガウディ. 建築と芸術 : 没後100年特別展」アジア唯一のガウディ没後100年記念展、盛況のうちに開幕（PR TIMES） - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 15:23</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTFBRbjlPdlB3YWM2X3QzMFBNSXZad29vZnZRUnFKOUNyUm91aENTZm9aT2U4Q012RnBZYjVoVW11UHhJT2lxWVNoMEJrSHJQc2xlaXZOQlNiWDIxenQzLXFRT21FTE9RdVVL" target="_blank" rel="noopener">能登地震で通行止めの輪島の県道、3年ぶりに再開 「涙が出た」 - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 15:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE9iT2EwbG9GUHUtbjBzdUVsWHdlZm1UUHhXa0VMUTI0UXh6cnJCNXVsWjJtM1RyNjVhS29tbm5fZ2tTY2UwQ0t5T3JMb0dCTnhFa3R0bngxNGt0bzVGUTlmMk9rZzhTdmht" target="_blank" rel="noopener">「全裸男性」事件、49歳被告に懲役28年 さいたま地裁判決 - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 15:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE9KN05FcGluenlOWkVKUTY0cE1HbWI0Wl84Zl9GdG5OU0g2V29yOVhuQ3FVTHBublRSbktXV01IMkM5MEpwLVFVZ0c1eDJ6aVJHTkJQdVVrZ3lkVFlwX3E1SzJ6OUhEdzc2" target="_blank" rel="noopener">長崎県知事、石木ダムの建設推進を表明 現計画の変更せず - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 14:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE5ZSGFGaW92MGhhakJadEdwVlB2UUthdEtqV2xOUjVJSDRDZFk4NFF6TWFZOWU5Ry15NGxqWjlUR0piQTJwZG9NckZXSjAtSE5mTlRYTWs1a2RKU2hLWGVpclVaaXN0ZUsx" target="_blank" rel="noopener">阪神が甲子園での来季オープン戦3試合を無観客で開催、アルプス銀傘拡張工事のため（スポニチ） - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 13:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE1zcTdKWmxHa09TY1kwbXk3U01NZkk0bmJiMWRTeDJfQ2ZyVUJxYk5IWnlOSm9KUVpQdWJraWlIOWR2OTUyZTktLURpc1BPa01lS2duUkhWTjFPcWV1SjJYeHNEallhbkRU" target="_blank" rel="noopener">プレスリリース：現場電源の常識を変える！ ｜ ドイツ発のプロ向け高出力ポータブル電源「Instagrid」が日本市場へ（PR TIMES） - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 13:23</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE9IbS1kd25kR0tudEp3Zmx4Q2JuYW5LUmxhT3g2cExmaWpQNkV6aXUyMjlXQWlMNjUzNkdZWDAtTGhHa1hxV0E5TGRIMW5JUXFrbWJLTkFTTUo2ZXBGa3AtVXc4enBtVFkw" target="_blank" rel="noopener">流れ星☆たきうえ、元妻・小林礼奈との名誉毀損訴訟で勝訴 慰謝料33万円の支払い命令（スポニチ） - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 12:34</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTFBpRVdIOU9YRG9VdW9xeXlPZnpDTXhYR1pQUThrd3dneEhXRXJIUkw2VTJySWRCWnpEeHZvczZpNzlQdUxvTVBMc0hBRlFKRnNLbVlpenB1ZlJKbWdrNnZydWJxYVpSVER0" target="_blank" rel="noopener">プレスリリース：［ウェビナー登壇］日刊建設工業新聞社の「建設未来フォーラム」に協賛し、2027年1月19日に当社特別顧問と代表が登壇（PR TIMES） - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 11:23</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE1iRXZQc1FINjlLdjVwRHVIYnpBWWh6ZEtLcmVVQ1dYT1BGWkxveGFHeE1sdnI5SFZTTGJGX1R0OFJWS1l2QzhQb2lVNFFrWkxqVDZ1SG1mOEpMT3FpQm40WTNfUTd4V0dp" target="_blank" rel="noopener">プレスリリース：工事も電源も要らないAI駐車場「AIMO Parking Caravan」、映画『国宝』ロケ地・出石の大手前駐車場で公共向け初導入（PR TIMES） - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 11:23</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE5MeXhuUXJ3WExfaDc1YnFpdk9KRnNod3RVNl9oWkNCeEhvVkxQZVJ4VHhIcUFCU3EyQW8zVXZVdWpjRVZPMlRiekNkOVYwb3BvTm5MdnBDLVkxSFkwekw4UlpUZ3F3WmRl" target="_blank" rel="noopener">オリコンニュース：乃木坂46、クリスマスイブ生配信キービジュアル公開 MCはモグライダーに - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 11:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTFBkNkQ0QnJtTHRSWUxtQmVaSWp0alRqeUVRcXd1clE3UTNueE1ObTUwVnBXZk9wX2dRX3A5MGhkMzdJaTZWaW5ZZEtZVHpCOUFxRlpJTGp5RjE2YTE5X0FOVktpRUNWMzg0" target="_blank" rel="noopener">プレスリリース：Autodesk、IDC MarketScape の 2026 年版建設管理ソフトウェア市場評価で「リーダー」に選出（PR TIMES） - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 10:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE9fZ3hoYkRkMlViSUxoTkZ3YlBnQ0NWQUxodV8yUlUwWWpjbi1oSXNkSUxJNDJrWU85Ni1LU05ISWZnRUwzNnlkUUpKT0hVUjk1UjVOaUtjM0tfbUtsRFZ6UDZCZksxTk53" target="_blank" rel="noopener">プレスリリース：［法人導入事例］マンションに「電気を備える」という新しい発想 ― タカラレーベンとEcoFlowが切り拓く都市型防災の未来（PR TIMES） - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 10:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMicEFVX3lxTE5XWEFQSkxKbnFmSWozUktsc0t1VkVvQ1VKNXpsTk83ck5MQVpIOTQ3ZkJfZXBVVkJJVW9TV05uY3BRQTBXbktMbElhazRSbVI3d0pPWE5BYnp6WnlnTk82TlR1R25mZTFWcVRvcWV4ang" target="_blank" rel="noopener">会計検査院、万博経費「増加経緯不明」 - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTFA0SThldGVxSG5GRWhwSWkyYl9GZzZkR21jczVCT3NpektuVVMtLVhGbFhZbmFtcWRFRkk2YW5lV2JwMXFzQVRrckoxTW15cWNhY2Y1RjlNcXhERXFaVnAwamgxdThwbXEx" target="_blank" rel="noopener">長岡京市役所が全面開館 あす 「コメダ」や文化財展示施設も ／京都 - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 05:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE5tbzZ0UEFNeUFPRDVUMFBHbE00VzhtcUI4Vm53ZVdXSklNLWtpOUhqbFo5eUl6dHBldVR1UFlOMzhOQWNZbDR3cFY1ZXBBS3I2TFB4bmVoanlKRjkwZEtYOHlPN1BhMmln" target="_blank" rel="noopener">浜岡原発訴訟 廃炉へ変更申し立て 口頭弁論で原告側 ／静岡 - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 05:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE5iWlNYWE9RX2ZPM05CdVRKR1JObXZsVktuNlE1UUdBa0tlVm0wRlUtQzE2UExtZGR1M2ZXd3lGdXFYQjMycm9nbENUVGlqRmo2RmctQWtNYWF2Z25Vc2liSEg4QzZKQkEz" target="_blank" rel="noopener">足利学校茅葺き あす工事見学会 足場上り間近に ／栃木 - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTFBaX0Fpc2JFYmx6WElWX2dQWXc2Zll5cGFvNFZkbHVKellrS2JsME1uMWwtWi01YUFSRzE5TXJrcUI2VWFOM0NHWEZORzAtSGlNNXJmLUJUYnJmWUVZNjljdU9MbnhEbWVh" target="_blank" rel="noopener">北海道・冬点描：3万個のLED 幻想的彩り 道庁旧本庁舎イルミネーション ／北海道 - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE9NUng4bS1YM2ZNbmh1eGhpUGJKWG1FNTRHSnVRMGRGeFhoMWJvR0k5dk9BOHpkdjBPOGxfRDFNNnl5amlpUTd1TDI4YnYyM3R6eHppVUUyckRITHQwQzNqUmZ2T2o3RnZE" target="_blank" rel="noopener">北海道・知床観光船事故：北海道・知床沈没 無罪主張 控訴審初公判 来年3月判決 - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 02:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTFBFNG1hNXRyMFJWRzBWLTVwUGx0MHNQdXNwR2lNZjN0TDVmd0g2MnVnSE95N0plN1JnOS16T3JvLWJJOUtWU2FKMUFDeUEzV0FJdUYtSkFjSGRmWktzeGtGTWEyZUF3X0x3" target="_blank" rel="noopener">ゴンドラ落下、3人死亡 ワイヤ切れたか タワマンで作業中 東京・江戸川 - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 02:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE5tZ2tHVzl6aXhXTWdaWUtLRGItcTYxNmpzeVFEZFNzRF94anBrNjdPVzBzVVgzdUNBYUtqR3p3VUNaeURGTllGRkRqM21QX250YkZKWjdQendtZmIwaWt5ZDBBVlN3RGVO" target="_blank" rel="noopener">プレスリリース：大林組、「direct」をJV現場のコミュニケーション基盤に活用現場の連絡とツールを一元化、是正報告の振り返り時間を約42％削減（PR TIMES） - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 01:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE1IbzFIaDVvLU01Qk1LWkdTcmczZklpbFNwZHZqZ0pNZVpUallMZDhvV3J1NDQ2TWdISkJWWFNCdlNKYmNRXzZaNGhqbDFCUWkzZFc4UldMcEJDb1RVSVhDc2xnM2o5X3Na" target="_blank" rel="noopener">辺野古工事で鹿児島・奄美の石材搬入 防衛局が沖縄県に届け出へ - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 21:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE91eDlKSzI2cWx2UEowZzVYS1phbGtxdVhvM3o2SVFRTlBFRHdUMVM2Tnh5aWFnZ3AzRmVGUjdtOWpPanRrWDh3VUI5bE83d3ltbkRkd1A3WlJFMkUzMW01eXlkazU1Q0lS" target="_blank" rel="noopener">遺族らのうち115人と現所有者が和解 熱海土石流被害巡る訴訟 - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 21:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE1rOXB2RGtVVFlOYVg1VXlJUXVlREZyTEQwdjRYLTRkOGdYREZyUDVlN3NVVTBUbVNROER2dGtTWi1qcjZGcHk3eFc2blVKOEtRXzNDRkZzMmpia0dKbzR6QUFjVnJnTWRw" target="_blank" rel="noopener">ゴンドラつるすワイヤが切れて落下したか 東京・小岩で3人死亡 - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 20:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTFBhN2hyeFdnMU5hVGxoVjRVMWxxeHZuR2l0Z2VkQzh4YWhRRzE2VDZTR3h6ckF3ekNITFF5WlY0d0pKZEcza1BZMktMMlQyNDhZVFFwdmNuaVJyNDZDMHhqc3FKNjBWR2Ny" target="_blank" rel="noopener">オリコンニュース：乃木坂46瀬戸口心月、トラウマ級の罰ゲームを告白「すごく衝撃で」［乃木坂工事延長中］ - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 20:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE92SXV2YXQ4QzRNRzFiNmZ2VGZOS05kVm5tbm1EeXg0blFaU0F4ZHBwNmxvMXlxODVaUDM3Y2ZBQUlqbzlFTEdqT3UtQmQwb2hCSWVOV1lNby15MzVMVjZiYTgtT0RFRUFo" target="_blank" rel="noopener">知床沈没事故控訴審、判決は来年3月に 社長側は改めて無罪主張 - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 19:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE1LLWNnZkVhS0dvSkstSEVDdUNyMmJwM3otblVWWmg3SGtCWGtYTndodkJyYjRWYWRpb0pBcWJpb3NNNnZ2RFJsaGI5SmNSMDdoTldfcjhzN0ZIX1NvZkU0RXplcGJKLWhW" target="_blank" rel="noopener">福岡・5歳餓死事件「ママ友」に賠償命令 生活支配で 福岡地裁 - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTFBtMnBsWGFsUnNFM0VOZ2k2NFlwSnRETmlIV0ZjR3hfTnotVUMybFJyNGRQMlF3cW1peU9SVnB1OG53eVdmNF84cmY0VTlMbkp3V1RIUHJjbGJ0amxscjhobVFhcDJDbktC" target="_blank" rel="noopener">プレスリリース：テラサット・ジャパン株式会社、代表取締役に竹添 明生が就任（PR TIMES） - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 18:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTFB0LUgxR29UeVQwWGVBS2JXWUdtUzJibmZxaFlCdkxnREo3UTV0THBpa3c0d0JMbk9ZQUxmTWdCUjRpTElNVWd5SWxjUGI3VC1YVGtrWllQLW9HeDNOcWFOdkV6UmVKR3pR" target="_blank" rel="noopener">日立建機グループの一員として、DeepXが目指すこと（PR TIMES STORY） - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 18:28</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE5sR2FxcFRUUjRfdlNlY1NocjNNcVpvSGpQNmoxZkRvYi1DTkNBNEE5SXRvWHJrOEpMU1VqdVptOHgzOEdNSDAwc3QwOFRuM0o3QTBiOU5QTVJZTHBSUF9YWDZ4LWhIR19r" target="_blank" rel="noopener">静岡・祖父母ら3人殺害、地検支部が控訴 無期懲役判決に不服 - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 17:47</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE80RDQwc2RlbkNaYVE0d0ExSWt1M0VKYmdPU09JdGw0dWRFa1hfb3N1VXpkNi0zMDVVa3JzSkJyM0FwU2VVNjJlNVJtYTlBNTgtczNTNmxITnpLZ2Exbnc3OVd0U21zV0Uw" target="_blank" rel="noopener">フリー記者、兵庫県を提訴 斎藤知事の定例会見への参加拒否で - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 17:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTFBRcmJNaFYwYW1pY1dJcjh3X0VNUG5WTm16cVlNbnRTNWJ0RHRBdXhkMVZGVFJ2cTJnblZtcGhxWUExcERwVzFrU0NjVk1uLWdyQzNLYjF2U2w4NFE3OHVqdWY0cHhhelhB" target="_blank" rel="noopener">高所作業のゴンドラ落下、3人死亡 東京・小岩のマンションで - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 16:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTFBPSXJyNl9vMERuTDJLRmZ3cTdMZ0pJTHc5Zkt1UXB1R3hYVzRoYlJkeWJxZkh2aHdXd0s0di1hbTBNWTdBdDdYV0RUeUExUHgzeUxQa09PU1REanRGdU9SVVoxTEJwenNh" target="_blank" rel="noopener">オリコンニュース：乃木坂46林瑠奈＆大越ひなの、“ダーツ”と“吹き矢”でまさかの共通点［乃木坂工事延長中］ - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 15:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE1ZQUxrWE1mU1U3aThEZ1V0cUJ4RGMwRkVpcTQxT0RyQ0g3WklhUVpURlgtRllUbGZBUU9VTFhmUXJTVDVlcjdIWjdZWWpKcXlwS0pzb05vbDRpbUw5V3dDbEdLVlBLRnNV" target="_blank" rel="noopener">女子児童盗撮の元教員に拘禁刑3年6月 共有グループ全員有罪 - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 14:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE5TVVhsQW4tYlhjM2ZVMlVnWVJQTE9uZEduODVwQ2VPVDA3TmY3Nkt0Y2d5ZE5kaENCZnMtdWJZMkVMWFNjY21LMF9Bd1BkcGZneGs5bmw3QXpJUVZGTG9paFBKSF9nOVM2" target="_blank" rel="noopener">プレスリリース：神奈川大学×六角橋商店街、建築学部学生がデザインした「オリジナルフラッグ」の掲出を開始（PR TIMES） - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 14:23</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTE0tZkFHVUZPSmxvZFdXcll1bExQUmJkSGppMFlrTk5pZW9ncEVnWUk3WVhZSHBqMVZuY2pNZmVLUW11bV9UemlHVXF4RlpXbmtFT1ppOXF3bldFM3UtV2tzZTFWQ1dGZXM3" target="_blank" rel="noopener">プレスリリース：セレンディクス、これまでの研究開発・実験成果をWEBで公開（PR TIMES） - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 13:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiaEFVX3lxTFBzNGI1ZXU2RzkxeTM0OTZ1RF9DNkVTcl92V0RxWS1YU0p5V1A0Tk1Jalp2cWlESzRHYXlGTnRJdG5wOFRXNElWaEhDLUM0bHpENEQyWHRTTnN5eEVmWnZ6SnpxOTFIZzli" target="_blank" rel="noopener">この１年：建築 リノベーション当たり年＝五十嵐太郎（建築史家・東北大大学院教授） - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 13:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMihwFBVV95cUxPQ3BWd1dfOWpvTWJBTHpaUkxHOERJUEpzMENiRmNBS0pXRW1KZVhtS2lQZkJ4dlJfWEN4YWJYenVyN3pPazBmUlI3MnAycFFDMVp4M1V4NWlOR0Z0OV8xeF9aRUxaNl9McFl6YmVRUVhEQkJ3aUZBR1d1Uzh2UGxJVHhxSnFzeGs" target="_blank" rel="noopener">マンションで高所作業中のゴンドラ落下、3人死亡 東京・小岩 [写真特集5/8] - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 13:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMihwFBVV95cUxQVDhsS3JqTmdwcVNlNS1pNHQ2ek91NXJ6ODJIU2FyT0N2Yk1GUV80bS1FMFBjS1BnWldSTG5vTWFGVHJlN0Eyd1R4REV6OVB6UERwQzYzY0VfSFA4MlpGdWhLRGZIbUhQNGpabFRMWTRBd3RwWGFweHozVjhNUW1xajA1am42bGs" target="_blank" rel="noopener">マンションで高所作業中のゴンドラ落下、3人死亡 東京・小岩 [写真特集6/8] - 毎日新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 13:08</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

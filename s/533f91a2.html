@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-19 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">ハフポスト日本版</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/huffpost/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6058a05f916eaae6b911e8d73fa2bacbe6d60f41?source=rss" target="_blank" rel="noopener">クリームたっぷりのクリスマスケーキはちょっと…⇨不二家の800円台限定商品が◎「器も残ってお得」(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 06:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6d1a7f6bfa77c5608ad4f024bdd4db179b673603?source=rss" target="_blank" rel="noopener">キルフェボン、1500円台クリスマスケーキが話題⇨「おいしそ〜」「もはや芸術品」(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 06:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e0c002a962efcff4da0eb56b9afd57bceea96f6d?source=rss" target="_blank" rel="noopener">静岡・焼津から見た富士山が“噴火”…笠雲の山頂から伸びていたのは⇨驚きの1枚に「富士が虹を吹き出してる！」の声(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c9f795a30883433fdb821478c9b98321f236b9b1?source=rss" target="_blank" rel="noopener">星野リゾート・リート、投資主優待を新設。宿泊10%引き、5口以上の個人が対象。決算は増配も投資口価格は年初来安値圏(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/521d7da6cc11999f4d5fefbf2cd1610c1dd01744?source=rss" target="_blank" rel="noopener">クリスマスケーキ、材料高で平均4857円に、5年で995円値上がり。イオン・ローソンなど「デコなし」も選択肢に(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 06:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ac47c54d719d98343ed1fb5a24ec347b90cc269a?source=rss" target="_blank" rel="noopener">【かつや】1500円のクリスマスボックス⇨「大満足のボリューム感」フライドチキンと海老フライ入り(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e8c5514a5de6612fbe81aeaa92a6c6f1d29d7a46?source=rss" target="_blank" rel="noopener">「50個まで買った」「一番うまい」カルディの『新作138円おかし』味もビジュも良くて、大人買いしたくなります！《実食レビュー》(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 17:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0bc016c5cf114e0300a75de9235bd47bf7119e15?source=rss" target="_blank" rel="noopener">ケンタッキー「クリスマスチキン」“おいしい温め直し方”⇨レンジとトースターで違う。公式が紹介(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 17:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bbe883b15b73a45dff1a51f469dfbde9f13b5754?source=rss" target="_blank" rel="noopener">『ちいかわ』に埋もれた自宅、人気芸人が公開したら⇨「スリコの収納ボックスがおすすめ」など収納アイデア続々(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 12:47</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/063ab83ef775b8ab29df102ec4d0ee142ce6df7a?source=rss" target="_blank" rel="noopener">ミキ昴生、M!LK塩﨑太智からのディズニークルーズ土産に感激⇨趣味のコレクションに加わったアイテムに「最高すぎて滅！」(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 12:33</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/21aba7aced08a246a8838448e2787e25a7e44cd3?source=rss" target="_blank" rel="noopener">「並んで買えた」「不動の人気」東京駅で買える『間違いない手土産』行列ができるほど絶品で、帰省時にもおすすめです！《実食レビュー》(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 12:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4b661460dd60921f8b423031e335a435f9b465a9?source=rss" target="_blank" rel="noopener">工藤静香、バナナを炒めた手作りおやつレシピを披露⇒「身体に優しい」「ヘルシーで美味しそう」の声(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 12:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9e23bce60a722dee8141876b1846389a3b1f0a83?source=rss" target="_blank" rel="noopener">ミニストップの約1000円クリスマスケーキ、今日発売⇨「味のレベル高い」「ベストな大きさ」(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 12:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c1626c475ce4d789b5386d2092d59506d764f850?source=rss" target="_blank" rel="noopener">ビアードパパ、3000円台クリスマスチョコケーキが話題⇨「クリームがうまい！」「栗どっさり」(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 12:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c98d98c46b0003764567383177d416dcb5c2ec2b?source=rss" target="_blank" rel="noopener">豊島屋、鳩サブレーが干支・羊版を出すとこうなる⇒“気づいたら超すごい”隠れ鳩に反響「画面を凝視してる」(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/19c209fa0cc9891e2bf3f459d034c2a402634390?source=rss" target="_blank" rel="noopener">パンチくん、サル山デビュー前はこんなだった。飼育員との貴重な時間に「涙止まらん」「本当に信頼してたんだね」(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dbf6af8ab020c8216a23320ccccf1e90ccde5c88?source=rss" target="_blank" rel="noopener">RIKACO、還暦のデニムコーデが素敵すぎる⇨「赤のリップが似合う」「永遠のファッショニスタ」の声(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 11:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ed2ed6787e4c096dec69f5427abf799947ecefc0?source=rss" target="_blank" rel="noopener">高島礼子、横浜で『ポケモン』のイルミネーションに感激！クリスマスムードの赤レンガ倉庫に「癒されました」(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 11:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d53cd7bb5dc8f75dbd06b9350bb7a8a1b3e2d394?source=rss" target="_blank" rel="noopener">イオン、800円台「冷凍クリスマスケーキ」が話題⇨「こういうの探してました！」「飾り付けするの楽しそう」(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 11:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/27560c8e1a817f2a7e7dfa7face4b4ecb807ef25?source=rss" target="_blank" rel="noopener">雪見だいふくを172円の“ぜんざいの素”に入れると…⇨「こんな美味しい食べ方あったとは！」「絶対うまいやん」(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 11:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2472847cc056967fcdcc0c424445f196a91c8501?source=rss" target="_blank" rel="noopener">小柳ルミ子、ユニクロの黒タートルを使った“新幹線移動コーデ”に反響⇒「センスが際立ってる」「カッコいい」(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 10:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/31545f700c73d4095826a6663bcedebb08b10846?source=rss" target="_blank" rel="noopener">新海誠監督、新作映画『窓』のキービジュアルに反響⇨「原点回帰？」「どこにも窓がないのが気になる」(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 10:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/48f6f584d781b30977f1b0f5e6209bdd4f413eee?source=rss" target="_blank" rel="noopener">井戸田潤、名古屋で“1台限定”ピンクの「ドアラタクシー」に遭遇⇒予約指名料金1000円の一台に「可愛い」(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 10:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/78916da5a48d96f3551983ce5c720bbeefa08218?source=rss" target="_blank" rel="noopener">ビーバーの食事風景、もはや“横丁の常連客”⇨人間味あふれる1枚に「惰性でピーナツ食うやつw」「雀荘感もある」と爆笑(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 09:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e405e31175e00b7f8a9300bda9fd4a9cdac08b7c?source=rss" target="_blank" rel="noopener">夜のパソコン画面に浮かぶ“金色の目”⇨ディスプレイに同化しすぎた黒猫に「一旦木綿猫」「安定のステルス能力」の声(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 09:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/67c6043f69ae1e2e75d0b0b24ff1f3549711d94a?source=rss" target="_blank" rel="noopener">呪術廻戦やヒロアカを、SAKAMOTO DAYS作者が描くと…⇨「絵うっま」「あり得ないレベルでかっこいい」と大絶賛(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 08:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5d1d4e3b774ce0b3d7d10a1b04203000c90f4772?source=rss" target="_blank" rel="noopener">倒れた椅子がドアをふさぎ、猫が部屋に閉じ込められる⇒飼い主のSNSに見事なアイデアが寄せられる(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 06:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d5d475e45c9f9727ba347c850945d8591d0fdbc5?source=rss" target="_blank" rel="noopener">ハシビロコウが本気でファンサービスをするとこうなる⇒Snow Manの「カリスマックス」と話題に(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 06:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a5c7d0278b1aa01db726499416ca7478ba6d2f90?source=rss" target="_blank" rel="noopener">ビアードパパ、4000円台クリスマスケーキが話題⇨「可愛すぎる！」「ケーキも売ってるの⁉︎」(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dfdcb264ca0b0bf49875d31723722ad5b5a1af68?source=rss" target="_blank" rel="noopener">不二家、予約なしで買える3000円台王道クリスマスケーキが話題⇨「激ウマ」「買いに行きます」(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 06:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7ee96423592a29d419af3539d5e4b695e1cb9a8b?source=rss" target="_blank" rel="noopener">「かわいいじゃん」木村拓哉が目をつけた、ユニクロの『快適アウター』軽くて暖かいしオンオフ着られて優秀なんです！(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 21:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e3d9b63c68a8b785c21f6a27d12460b90af42351?source=rss" target="_blank" rel="noopener">帰省前に買って大正解！3COINSの「1320円バッグ」便利機能がてんこ盛りで、これだけですべて完結するんです！《購入レビュー》(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 20:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d9e463fbf9f530a55652a7749a12e489b4848859?source=rss" target="_blank" rel="noopener">小島瑠璃子、100均・ダイソーのメイク道具の“救世主”を2026年ベストバイに⇨お悩み解決で「すごい良かった」(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 17:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/999a6632e969a4a67228790be59dca089e4743a8?source=rss" target="_blank" rel="noopener">日テレアナ、ディズニーで「アナ雪」に変身するとこうなる⇨細部までこだわった姿に「クォリティ高すぎ」の声(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 17:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2f046dac8bceb6e572e730bf11a4e8388b16abe9?source=rss" target="_blank" rel="noopener">不二家、予約不要の3000円台クリスマスケーキが話題⇨「大好き！」「今年はこれにします」(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 17:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8de5b3bb3f175669e06d199ef1f78295dfd35fe7?source=rss" target="_blank" rel="noopener">野良時代なのに、まさかの“へそ天”⇨保護前の愛猫を捉えた1枚に「かなりのつわ者」「緊張感なさすぎw」と爆笑(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 16:33</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/92c60824683f9a178eb5f0e9c648d1a5607957a2?source=rss" target="_blank" rel="noopener">愛犬のポメラニアンをシャンプーしたら⇨“恐竜”が爆誕、トゲトゲの姿に「ポメゴサウルス」「これは肉食の顔」の声(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 16:23</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a65c26b60a1f905a84b2e867653a16e2f408e88b?source=rss" target="_blank" rel="noopener">ミキ・昴生、京都最古の“老舗ラーメン”に東京で再会⇨名物炒飯に「うまいー！この黒い炒飯が思い出の炒飯！」(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 16:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/338ab3119b2b49294c48bc2cb7bec7972b5e6f52?source=rss" target="_blank" rel="noopener">坂下千里子、18歳長女が手作りしたキャラ弁に「最高だよーーー」⇨ポケモンの”看板キャラ”に「可愛すぎる弁当」の声(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 16:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/75eed7f6a631f9ba108e8ec5a7d8ecf121e4dcb4?source=rss" target="_blank" rel="noopener">なにわ男子・大西流星、地元・兵庫の馴染み店で1300円“チャーシューメン”に悶絶⇒藤原丈一郎も「最高やわ」と絶賛(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 15:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1d78bc082587be23aa77b46f9ad46d2f04d957ea?source=rss" target="_blank" rel="noopener">かまいたち山内、ワークマンの3900円“着るコタツ”に驚き⇨ヒーター内蔵の防寒ベストに「背中めっちゃあったかい」(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 15:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/773ba9913600174c0207472eeec6c182086d86f2?source=rss" target="_blank" rel="noopener">ニューヨーク屋敷、2026年ベストバイは1000円台の“快眠グッズ”⇨楽屋で愛用、嶋佐も「めっちゃいいかも」(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 15:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4ecc1a2ac5adbe7074ace2f599c013a72191442f?source=rss" target="_blank" rel="noopener">在宅中、背後から“謎の気配”…振り向いたら⇨壁の陰から顔を“半分”だけ出す猫に「別班」「狙われてる」の声(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 14:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d99bc40638b058121311b972e60bf32d5f1aa756?source=rss" target="_blank" rel="noopener">「行くと必ず食べる」「価格おかしい」サイゼの『隠れ名品メニュー』3選。全部ワンコイン以下でコスパ抜群なんです！(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/87bc151de26a309184e081fa60a8019bc178f013?source=rss" target="_blank" rel="noopener">工藤静香、裏地がほつれた“毎年必ず着る26年前のコート”に反響⇒何度も縫い直し「26年って事は...」「大事にするの素敵」の声(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 12:48</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/88f04a8f0daaed1bf6cd10ca530ba8117b00d65c?source=rss" target="_blank" rel="noopener">研ナオコ、贈られた京都の老舗の“あったか鍋”に「お出汁が最高」と感激⇨京風うどんすきに「素晴らしい鍋セット」の声(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 12:47</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0d47c31e6430553d2e4802309bd0e2307f72eb63?source=rss" target="_blank" rel="noopener">中尾明慶、ロフトで“シリーズ累計販売400万点”の冬・防寒モデルを仲里依紗用に購入即決⇒「気前がいい」と反響(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 12:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6cd3b30c3270e2fa593d3bc5d0553402086e2e17?source=rss" target="_blank" rel="noopener">りくりゅう木原龍一目線の妻・三浦璃来はこうなる⇒「りゅういちくんしか知らない表情」誕生日祝いオフショット反響(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 12:37</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d4a7cbd06575c7dfcb0d2baf7d932d543a55716f?source=rss" target="_blank" rel="noopener">ローソン、400円台クリスマスケーキが話題⇨「うわ〜美味しそう」「食べたいです！」(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 12:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e451e2152e21933d8c582712a8bab0eb8514e718?source=rss" target="_blank" rel="noopener">ビアードパパの3000円台クリスマスケーキが話題⇨「今年はこれにする」「ケーキもあるの⁉︎」(ハフポスト日本版)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 12:15</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

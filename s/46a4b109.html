@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-19 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">Google News 読売新聞</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.google.com/rss/search?q=site%3Ayomiuri.co.jp%20%28%E3%83%9E%E3%83%B3%E3%82%B7%E3%83%A7%E3%83%B3%20OR%20%E3%82%BF%E3%83%AF%E3%83%9E%E3%83%B3%20OR%20%E8%A8%B4%E8%A8%9F%20OR%20%E5%BB%BA%E8%A8%AD%20OR%20%E5%86%8D%E9%96%8B%E7%99%BA%20OR%20%E5%BB%BA%E7%AF%89%20OR%20%E5%BA%81%E8%88%8E%20OR%20%E8%AB%87%E5%90%88%20OR%20%E5%88%A4%E6%B1%BA%20OR%20%E5%B7%A5%E4%BA%8B%29&amp;hl=ja&amp;gl=JP&amp;ceid=JP:ja" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMicEFVX3lxTFBKekhJeWg5LTF3M3ZQd2ZtbXF4LVBZNWpXTG1FckR0SWJaZERaNERYeVZhekVuOWxBXzhJTEdPaW9sbUt1Y3NBUjJDSl81VWZNUm4yYno3cWM5dGlfNDNLbDR5OTRxeHpqdEdyYzBFWWQ" target="_blank" rel="noopener">紺碧のアビタシオン 第９５回 窪美澄 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 05:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMicEFVX3lxTE5KZlJhZ0szN25GcUxFMHo5WWRzelJTekdxMUw3MTF6Z3JMOGRRZ2c2MnMtVWlpRklZckpaSXMwS1FoVl9RaTZVVWJCUzc5WVQxMGYwU0hjV05FYUhzXzlsS2FyWkNiMnNBdkN2ZklNUHg" target="_blank" rel="noopener">岩手：道頓堀グリコ工事幕第２弾 ヘラルボニー共同１５人参加：地域ニュース - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMidEFVX3lxTE14ZWoyOWNXMndocWpEV3l0M1JUbDNhODd2U1Y2YXBVR2VxOUdCUXFvNU5CakU4VE9PWUZYb3E5ZlRCQ0tXZlQ4NExtcGF1anNJWHhBVjlBRnVpOHVxbkxnamVGVnlIQ1U1UjQ3UDRwa1NqUjJQ" target="_blank" rel="noopener">長崎：石木ダム 建設継続の方針 知事表明「必要性・妥当性確認」：地域ニュース - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMib0FVX3lxTE1JN3NOZEI4aENsRDkxbE9NX3NVWHg3WjJoUWJQalRwQ1c1Rkg5VklJVmVBaHllS0JTU3hvTVV4VkxOc0pXcnRxWHhSUGN6SnNNUHAzczRCbzBjWkFla0lMaXFNdmw2M1RPZjBncm1Lbw" target="_blank" rel="noopener">岐阜：リニア工事 ＪＲ東海へ知事が意見書 水位低下ボーリング調査で：地域ニュース - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMidkFVX3lxTE9wU3VtS1E5OGNsNWFHVWlaY3VBRzNDWk40MldiMlJkcHRUQnhzX2RHbjN5dEVMT2UyQ2ZUekJTd2JZNHN6ay1SODdISzV0ejRVc3huQUZRN0hPZnQtR2Jib2FJNFR0MTJDQ0pGZ1E2RkZSTjQzclE" target="_blank" rel="noopener">「警察センター」鹿屋署に 本部直轄隊の機能 初動強化 新庁舎内 来春から運用 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiYkFVX3lxTFBlVUwxU0d5RzBqUXV1Zm8wemJhTUx5cGVENHZRRnc0ZDJKTU90QXFIY3hkRlNmQ2lQQ3dKc25WTFI5VHo2Tkt0ZkRUSmhHd0tOTUhDU0hYVm4tQ2NTeHRxZ1d3" target="_blank" rel="noopener">［米中の行方］＜中＞ＡＩ覇権 駆け引き白熱…半導体・鉱物 互いの急所 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMid0FVX3lxTE9fLUdadldrcG9XZTFPbHUwdkhoNnJhaWw1MGFOck1fY01HWHdZV21PLXJ3U3hkUlRyMTI1ZzhIMDBsaS1kaGtjNzRFLVhUX2V3aFJWbEs4V2RENDRjaFhfYnZkNllacEVJVW1LZU91T044WlRlM3VF" target="_blank" rel="noopener">「風俗店での遊興費や、借金の返済にも充てた」前市長が供述…架空発注詐欺事件 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMickFVX3lxTFBUNFZKUUpFNTdVUjBKLTR2TktWVnAwenlDMURsRGtLRktZdmVTNWlZWUlsLU83dzJVNUFtSThCLVYtUWplQm03WnNJMnpFMkJlMThpclE2akE5SEh2OWNObklaV0thMUZZY0hmajJ0c2pxZw" target="_blank" rel="noopener">香川：高松空港国内線エリア 改修開始 来春供用へ：地域ニュース - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMickFVX3lxTFBTUFlCb2xjeEE2dHBGdlVudGthTlVfUi1QWVl0ZmN5WWJMdnZZSmdNbEg1ckJiVFl3Z0R4a29ndk9ZTW9lTUZRS2lHRUVkOEFLcU9Qd3JFbnZKazByYmFHdTM5bUFaWnMwU3NPcF80M0FFQQ" target="_blank" rel="noopener">ゴンドラ落下で作業員３人死亡、つるしたワイヤが切れていた…業務上過失致死容疑で現場検証 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 20:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMickFVX3lxTE1DZ2gyaFZQQm5rNV9USXZYWmxVQ19WR0YtVE9KMGhQTmx4YTlmN2l2WkRCTFR6SWJMYndza1ZWTEtGNkNCNnFkRGtEZ256bWpIa0FMbDhDNTBMbFJ0UW9CSWZEeVVpMnEtOWptZGMzV3hIUQ" target="_blank" rel="noopener">5年かかっても売れぬ実家、300万円弱払ってようやく譲渡「『引き取れますよ』と言われた時は涙が出た」…増えゆく空き家の管理どうする？行政の取り組みは - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 17:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMid0FVX3lxTE5lbnpxY0RRQ3EwajJaVmVmd1B5SF9sSVVHUGxhQnk3V2lXeWp0T2VRbEVHVm14MndVdUZWcWdxZUtZMENTMXRZZ0pDRnF6clBnbE5lWVJsc3FMd1lveEpxdGdYTGRMSU4wSFlXSWR6UC1panFRbHlR" target="_blank" rel="noopener">認知症の妻を承諾を得て殺害、夫に猶予判決…地裁「長年献身的に妻を介護し一緒に天国に行くことを選んだ、強く非難できない」 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 17:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMickFVX3lxTE12TENQN1NPRlRoaldrblRlc3NFakxCRS1SNDZXMEJFY1pUcnJyRnlYSXpoZmExY2EydUtpSUIzbzhXdnFQMnZIS3BsbGxaaU1EekpCbjQzTFNDdmpoN3dtWDhvOWxscjlWRExwZHF2cGlydw" target="_blank" rel="noopener">「ファジアーノ岡山」新ホームスタジアムの建設、「県総合グラウンド」軸に検討…地域経済の活性化に - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 17:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZkFVX3lxTFBxZXJKZ3B1VG1RVlJyY1JCRUdnc2dralI4LUYwM0d2am1DS1JWemU3V1JVbWlzZGc3TUNyUVQ5UDBGRFFtX3JaMUxYUGR2d0lQNGZpWDVrSVk3VmZFX0NHLVo5RjZzZw" target="_blank" rel="noopener">メガソーラー新設「許可制」に…千葉県が全国初、計画から廃棄まで管理・「既存施設は対象外」に「残念」の声も - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 17:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMickFVX3lxTE50dzFwZVVlTkRYOWxRa3diSzVXajhZZDdIQjNXaG9LNmNlemQ4b2Vnam1sNnI2eWdWLUhjUTB3RkZTLTFKbUdQZUdUbmhLdW1xcFIzMnd5OUFpREJlbTVValoteDlDdnM0ZVAwdDVrYnhiQQ" target="_blank" rel="noopener">兵庫県知事選挙巡る立花孝志氏の演説、２審も「発言はデマ」と判断…「民主制の存立基盤を危うくしかねない」 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 17:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiYkFVX3lxTE5hWWVYcl9HdHR6endxWmdReDZValJGMlk0aHJXU0l3MldzSjVZRWNZSEtoN2p0STlwd1lvYng0WTV6b3NtaHc0T1Y0czJlYW1sLTlZdU4zR0JzSmdjMmNETFJn" target="_blank" rel="noopener">フィリピン前大統領の長女サラ氏、弾劾裁判は「私の地位を奪うためのもの」…判決後初の公の場で - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 16:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMidkFVX3lxTE5vQkotVXVHTm9JWGRQc2had3NGbkhJQ3NvcU9TYm9MTDFmbWg2bGNUVTFFTFpONHZneHByamhOdW1QNXlxLW1uZjNhY25tZDA2bnVnYW95UjZmV2lzNjctd1MxYXYwMGw1dDVCY0lVcEhpQlJKRFE" target="_blank" rel="noopener">『建築で分断の壁を壊せるか アンチヘイト原論』庄ゆた夏著（晶文社） - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 15:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMickFVX3lxTE1MWHB1QUo0WTZLSlVSel9vbTR1V0w4U2padVhKdWJDMzdxYVU1Umd6TTVXRVVweUp5cG91R1pEdGd4UUZVV1JrS2xfNWtnZDVFVElSbExkZGpUTlJvNFp4MjhMWTRpc2VvT3doMEM0Q3REQQ" target="_blank" rel="noopener">「全裸の男」に懲役２８年判決、車の強奪や暴力行為で１０人死傷…さいたま地裁 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 15:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZEFVX3lxTE5wQWlIaE1meTJLd2R6VExZX0p0aXJEVG5neWhxazVPak1jeEVSMEhOVktCNnNHamk2T3FvTDhERktrd0FIZGxxa1NlSGVzSnlyZTRBV2hlZGZBUk9XdmFaYnJ6VFU" target="_blank" rel="noopener">阪急梅田駅とＪＲ大阪駅を結ぶ「空中デッキ」拡張へ…再整備案、大規模再開発の一環 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 15:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMickFVX3lxTE8waC1SNVc5RXdLMXQ4VEhnRjRSVnJJNGRfZXozeFhPZlhmNFB1Zjd5eGloX1BQS1B3M2VZY3JOMm43ZkRyT2xibjE4VXNFelJPVF9JbVd2NThVRG8zcUYzcDZvakRGX0lLR1ZVR0Nid2ljUQ" target="_blank" rel="noopener">奈良市の贈収賄事件、逮捕の市課長が関わり始め発注急増…ゼロ→５７件に - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 13:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZkFVX3lxTE4xTXpxSXJKd0pqejd3VU5IRk5lQjd5WTJpeFZtWDB1LW80elNSbXZES3kxU2o4MTBlOS01aHAxamtSanpWZ2MwdjVpbXNqdWFqSmV5cTJpVDlpeDZ2MXF1SDZBaFFHUQ" target="_blank" rel="noopener">熱海土石流の損賠訴訟、原告１１５人が現土地所有者側と和解…前所有者らには責任追及続ける - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 13:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZkFVX3lxTFBZWHcxNkYwc2E2azl4alpudWluUDgzd2ZGYk5XYUk5TFdhUmhNbWxBYjUtOTlXTUsxQnhzLWhEclpMNnBJZy1yOVhRTUY2UURUY3NRcTV3aUstbFV1b0xfRGlmYVlLZw" target="_blank" rel="noopener">【警察】警視庁が１９６０年以来の警察署再編へ…１４署→７署、免許の住所変更など窓口業務は維持 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMid0FVX3lxTFBwS0dWZnJ4Y3NCQjdFOWpONUhTVFh4cnNzZzFka1JidXVaM0hwaDY1WGVoRmZHY1FoQjh5ckRoYnp1NmJTLXhhd2pqa19uSDBiMUtwQ2RaSjdUSVlDSVBvWjdvZ21WNEc1WVpvWkJhNzlSUGV3NHFV" target="_blank" rel="noopener">最愛の妻が奪われた茶畑の危険運転事件、裁判で加害者は「てんかん患っている認識なかった」…「うそ言うな」謝罪に来た時と違うじゃないか――【法廷から】 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 11:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMicEFVX3lxTFAxdnIzdlFXcVNaTG5kTkZNZ05LZ2VMQWNvM3NPOW5CQ3lsck1zX3ZGQ3VkUTZIcjlnZjEtTzRSRnh6Q1lSRWd6d1RWaXdrR3ZsQk1rV2djRWVUQjhQSUZwazZQMUtwV0NNbXRqYzl5YmE" target="_blank" rel="noopener">自由か孤独か、ワンルームという住まい - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMicEFVX3lxTFBNY0xwdjRUNllqNHZ5ZnpMYk9PYTRrZVc0YV8wUE05eU8xREd6dTJDMG9Na21mSE5VSG5MTF9nQ3NkN1dmbUxIOGxHU0JLVWxuLWpJZkFTTzdRb29tbEt3UHdoWFFweFZxNUNQTW5GMEc" target="_blank" rel="noopener">紺碧のアビタシオン 第９４回 窪美澄 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 05:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMickFVX3lxTE9SbTdQaENuZmZtdFRSTnVDeVZjWnNwdnh4Um1UYlRxSWhsaG1HOHZzeXpOb0QwV0FBcHk2akRZQ09mbGF1bk5temo1Y1hCa2l1MkpWcndvV3o1a0k4aWRrRVlZV1V6U05OZTlERmd5U0JOdw" target="_blank" rel="noopener">発表！２０２６年読者が選んだ海外１０大ニュース - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 05:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZEFVX3lxTE5CSkFUblVJd0lDOExlSkJrakpTMWNCc3gzNTdDZ1ZXRFQzczdqMzl2WGc1akRrMmRoUGVDMVlrZXNlT2tnZDEwOHZMNWtpUU90VGlBcnVKVDBPZEdDNk1IM1pnRTA" target="_blank" rel="noopener">永遠のテーマ「住宅は賃貸か購入か」…社会情勢やライフスタイルが影響 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMic0FVX3lxTE5STU9Nal91VFNHTjA2dnVraGpidEdJUHptUE1sV3RfeUtKTC1tYndYUHRNdmkwMDhrbVBjUHRFUmN2UDI3eGtpVmxESXo3c0ZfX05kTVBtX0FucGxfWk9IQkJzV3hCbW5YdS1ZSTgzMzF0b2M" target="_blank" rel="noopener">鳥取：県の施設で唯一耐震基準満たさず…県立博物館耐震改修へ、２８年秋から休館予定 ：地域ニュース - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMicEFVX3lxTE5NZmZJTFhRN0hORFZ6UlpycnoyY0diTS1qOUk4WXkxZEVPVy1lcUhVSE9uSDJrbjNQcVQwVTNZWUN1ei1FV2duLUY4X1FwUUhrb25lak1qMTliTXA0UzR3UDJkeTNCQ3EyZVBKeFFIWXU" target="_blank" rel="noopener">滋賀：東近江市２事業「凍結を」 八日市駅連絡通路新設・公園再整備１７億円：地域ニュース - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMickFVX3lxTE1TVmI4NXJybGlQMVZuTUtlZDNuQW5sMFMzVjlPWUNBZ2JFa1J0dXVLQk5OR2ZrOFhVLWFCODd4dnNld1NENkJlQm1yWXN3LS14SFR0SHBSenZ6azJENDA0QlJoem82dmdwRExPMTMwZU1QZw" target="_blank" rel="noopener">拳銃押収偽装疑惑の巡査部長、「捜査線上に名前」と捜査情報漏らす音声…画策相手へ電話 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 01:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMickFVX3lxTE9JVG5qcVBqSjVDaWpfNGc3TjZjTE1rT3pSQnY1OFpub01ZbFVIX2dtUzNNZWxrNWdyVGlmaXVJYzAzeWRFVUt2b3JocWU5OUVadExPRGNLZXFsUE9QSmhtZkFfd1cxQXZNaF9ZX01nR0hHQQ" target="_blank" rel="noopener">喫茶店で金取引していた男、「本物か確認する」と金地金２キロ持ったまま店を出て戻らず - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 23:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZEFVX3lxTE45WUYxS1ZBZllCaWpJSXVucWVoOFhwUlhoXzhvZUxOOWtLQ3p5cDc5aUl3Rmtyb0RuX0RSdVg3eVlSc2dJYTd4V2ktTmUzR0NKejFZODFQMmtRRkZ4dVdzRUh5Qno" target="_blank" rel="noopener">ドコモ通信障害、機器の欠陥に作業判断ミス重なったことが原因…３回で延べ５００万人に影響 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 19:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMicEFVX3lxTE1OaVVQVTNPUzY0ZUF5Q0Qzell2UEpmbmpIWDJCTzAzZHhCeUJDd2VUdi10QTBZYXlkdm9rcnAxVVZPVzJkS1pWTVg5ZXNUaHVSVC0xMVYxcmRjcmtVamc4clVtdVFBdkdDTGdSYW9SWkk" target="_blank" rel="noopener">ボビー・オロゴン被告 拘禁刑５年の求刑「全てに対して申し訳ない」弁護側は執行猶予付きの判決求める - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 18:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiYkFVX3lxTE8yV2VBdnd6ajBKRlNyOXAxSFBHOUYxajlaeHpRdHBvNW9IWlVQMUt5SFFOSVRKeGpoQU9pQ1ZmbDRxeFpocEFIVkdkdi05elNlZnhVbE1nYkZJc3NYRDhST3BR" target="_blank" rel="noopener">ＢＢＣ受信料の支払い、全世帯に義務づける改革案発表…ＮＨＫ受信料巡る議論にも影響か - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 18:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiYkFVX3lxTE5iTW9BMXVXSE5WYjNkVkZtalJvYjI4M29vbGJJdGptbDdUbDhXcEFkSEs5eGpndVFpVk9faGpveko0UXctdktfTnNoN3hNcWhSMzFjb2ptWHJKVm5DTV9pVnFn" target="_blank" rel="noopener">インスタ・フェイスブックを利用する未成年者に「スクロール休憩」、１５分利用ごとに表示 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 18:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZkFVX3lxTE9NWEduZEZrT2JpcVVkM0RvVFZqanpyY18zQWVIMWxJcFNXWUZxTDRsa01WZUtfMnczZjNmS3hEdlhLVHV1MDBQOENVaW9DcVJmMVljM2dHTHlDRWU1b05MeWRVTmdJUQ" target="_blank" rel="noopener">いじめ「認知」６年連続で全国最多、解消率も全国３位…積極的に掘り起こす「山形方式」 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 16:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMickFVX3lxTE5qZW9LRndhUG9xUG5KYy1FbGVfQm5VRG5saHlWTnBZOWF1LW5wOEM0cmxkZXBEQVF6WTJTZy0xRmVQUGplY0NFNWVzMnNrNlgyYTRNTHRyNjlBaHYwRVdVX1ozTmpHbE1JVlN4cWxfb2poQQ" target="_blank" rel="noopener">カズワン沈没事故、控訴審で弁護側が改めて無罪主張…即日結審し来年３月４日に判決 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 15:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMid0FVX3lxTFBMc3pkai1uZjNnMkVYRmVkNndTYTBaRFBGMXk3WE12WTc0M1lrY3BMRllTRWVVRkFoazZxX0w0RDlBS3NmOXBqRVdvT0pxVzlaZjdwcXFWS3pibkJkbmpyckFxcG9LYzBKZERMRjliS2JkMzBZLVp3" target="_blank" rel="noopener">バイク集団暴走の疑いで男子高校生ら１０人検挙…県道で蛇行運転を繰り返す - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 15:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZkFVX3lxTE9mR3ZYOExTakhldmJ3TUhVUUUzT21KQlN5Y05Edk84ZW93Um5pc01fRlBWWTlKNUUxZzZGZlRvWnAyMXRmOFBSbjh0a0dUQU80azNWTzFEYVItaE5WTms3YXNQcExlZw" target="_blank" rel="noopener">遺影に誓い「生きていく」…北新地放火殺人５年 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 15:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZkFVX3lxTFBqNHlLREdGSGdXb0dZSEZ5N2ZkcTZrd2lZNUtKWERqTDNKWmZwRUpQTUFPalIzU1o1QkpZX0ZQUU9LcGFJN0M0SDlNSldCZGpXU2JCWERlZjdEckpMZF9tNW9memx1Zw" target="_blank" rel="noopener">福岡県の服部誠太郎知事、ぎっくり腰で公務取りやめ…復帰のめどは未定「できるだけ早く復帰したい」 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 14:44</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMickFVX3lxTE5DYVh0Z0tqQzR5dHJpQ21sMEFBSjVRWVBLM1RJbmRLa0dFcm9zNm1iaV9hVXNyNGMxZG1mUno0QjlIY0tpWE11WWZxTEMyWmhMXzlCRGdTN1VtT0dQOVBFRDVTRHN2eURXcjhJNkVJTVlrZw" target="_blank" rel="noopener">「新しい橋が地域発展の支えに」…西日本豪雨で氾濫した川の拡幅で架け替え - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 14:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMickFVX3lxTE8yOTFKQjhIN0RaSENpVDVUQlYteUVxR25KcUhtdVpWYWROUHFTaUNwMEdCcmFZeXZCSklfV1hmMjEyaDNSYVM3QlpObkJwUUlpQmZzOEQ1SVRkay02Y3NGUnVQY3Q5ZHV6ejhaQ09rVVpWdw" target="_blank" rel="noopener">「恐竜の島・化石の島」に恐竜の骨格を描いた巨大壁画が次々出没、ＳＮＳで話題…熊本県天草市御所浦町 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 14:27</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMickFVX3lxTE16YlZCeVFicmFwWG05bHROUE5rUHU0RmdSOHlUSGdQNEJKTFNVd1dRMC1mOUpMRXFEVWdjTmtfWXJadjYtV1VCeXFpVUlOaTVaT3dYZzBoTjk5cUg4RENLRmVQRVlSZVNrWTd2QmZuV09TUQ" target="_blank" rel="noopener">タワマンでゴンドラ落下、外壁工事中の作業員３人死亡…住民「雷が落ちたような衝撃音と地響きがした」 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 14:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZkFVX3lxTE8tRGlpZ202blZEWHpQMjVFNDB1YnFCbmNDNnJfQjBVU3N0NjNNa0RHREI2cXN5N01meURRaDZxRk5TTE1PUkFJUExTV0Rlc0d2RDFmWXhLbDV3NmNvbURuX0k1M3RPZw" target="_blank" rel="noopener">郵便局の自動ドアに挟まれ７９歳女性が転倒し腰椎骨折、４４６万円賠償命じる判決…名古屋地裁「安全性不備」 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 14:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMickFVX3lxTE1mMGlJM3ZqXzJ1YzRjWlhNZTBwODh2YjRTc0J0WTVaVUo0R3owSWs2RmFlT09yWXpadi0zcWJuSE41aWxKdmdvVzNsTTM3RFRmdzN4MWM0MDN0Yzh6RDE4VDZEVU9yU2E4SWFTclozcFI2UQ" target="_blank" rel="noopener">愛媛沖の小型機墜落、乗員３人の死亡確認…機体はあす引き揚げを予定 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 13:49</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZkFVX3lxTE9KSmlfTUx1Q1Rld3NmTUZfTG5QZ0JITFgxY3pOUG9iMkVmY2sxaUVPamh2aWtZSUctT2I4LXduSjJHbkw3MndsM2ZRa2hQMlFpZUlwbG5kSDlDS1NKbnlLTXJwUkg5UQ" target="_blank" rel="noopener">防災庁が発足後初、南海トラフ地震想定「緊急災害対策本部」の運営訓練実施…東京と大阪つなぎ - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 13:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMid0FVX3lxTE9sR0lidDNQc2FwVE1wTVJQR1pqVWdHcHVNcFdzQTJNRmUtRnJkUUdwQWZHMW5qU1gyUFJhMW1ScnBvSjNWcTJ3a2k1ZGsyR3RCeUhReVZ5cGRWSmxWaHRaVThJT0QzOUNJZnZQRVNCNUNQMXZfWlU4" target="_blank" rel="noopener">女性記者への不同意わいせつ罪、高裁支部が「無罪主張」元警視側の控訴棄却…女性側に「高い信用性」 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 12:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMickFVX3lxTE1POFZheUxXWWhVaUw0cHlqY2VtZE9qYy1qa1ZzT3dTUjN6aU5GUjNKREhOek8xMUVCdFRWbDBFU3NCUEJVUWktbEJCS29KckloZnd3cmhhckpkdkRBbld2MzI2TFRzaFR3ZHdEeW4yYjRuUQ" target="_blank" rel="noopener">ボビー・オロゴン被告の公判、検察側が拘禁刑５年を求刑…マッサージと称し女性に性的暴行 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 12:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMickFVX3lxTE1jQUFLVFZPTXZQRWVmUlc4Z1Q3R1ZqU0gwWFZtdHpIU2ZtRUtWRy0yRjVpRFlUeXVKdGwyaHpUX18wbWtEXzNZWUxXTFdXSWd4Y0JRXzRkMXduN3p3SHZMWDd4MkZyYVN0cldXdkxrVHJvdw" target="_blank" rel="noopener">西宮で鎌倉～室町時代の有力者の居館と寺院跡出土、「応仁の乱」期の年号書かれた木簡も…「予想もしていなかった実年代資料」 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 12:23</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMickFVX3lxTE5UcTZHdDZ1U3VwZnFVNDBoYVkwQ1ZwTWlQMGRXR2NJelVhek9ZaTFkRVBYM3VKX01GZzlCVjlVcXd4a0hWaDRBOXpiV0lteE5oMTZiWVZ3Qm5ZMDkwdVNic1pRR2ViT05yWW1nNHJwYndBUQ" target="_blank" rel="noopener">「私的訓練」陸尉死亡で「指導役」逮捕、死因確定せず傷害容疑で…鞭や竹刀で殴打・スタンガンも使用 - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 12:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMickFVX3lxTE51c1R3alpoRWhOZWxoaFo4blRpRW1zZ3pvOVMtYUdjUEhsNFdhRVRwTV9TNC1LZkNiRTl1OE5odHVCM3BJeVdnU0FVZDZCeEx1WEhBUGcwM2FORGkxdjVPMlQ5a1YzdFNqZDRoR1BtT1IwQQ" target="_blank" rel="noopener">道の駅をイオンモールに売却・無償譲渡、建て直しや改修し３０年間管理運営へ…２０３０年度にも全面オープン - 読売新聞</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 12:00</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-19 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">Google News TBS NEWS DIG</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.google.com/rss/search?q=site%3Anewsdig.tbs.co.jp%20%28%E3%83%9E%E3%83%B3%E3%82%B7%E3%83%A7%E3%83%B3%20OR%20%E3%82%BF%E3%83%AF%E3%83%9E%E3%83%B3%20OR%20%E8%A8%B4%E8%A8%9F%20OR%20%E5%BB%BA%E8%A8%AD%20OR%20%E5%86%8D%E9%96%8B%E7%99%BA%20OR%20%E5%BB%BA%E7%AF%89%20OR%20%E5%BA%81%E8%88%8E%20OR%20%E8%AB%87%E5%90%88%20OR%20%E5%88%A4%E6%B1%BA%20OR%20%E5%B7%A5%E4%BA%8B%29&amp;hl=ja&amp;gl=JP&amp;ceid=JP:ja" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE1vd0Y4TUdudjY5MERjUTJYTzMzNlNyM05ZU3MzUE5IZlZ6OVBEd05Nbk5YTWN6VmRndVNVSV9QX2FVY0Q5MUdqUWx3UTN4d1UyR0FscTYzU2Y5QQ" target="_blank" rel="noopener">「少年が194キロで暴走する外国車」命奪われた弟「最悪の判決」高裁での減刑判断「まっすぐ走れていれば危険、ではなく過失の解釈」【大分暴走死亡事故/第3話】 | 岡山・香川のニュース | 天気 | RSK山陽放送 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTFBPU0tLMWxVeTBfcXUtQWJQTUZMR3pfT0xtaFhFRDdtNHh1d2U0WWhMMTFqdUcyaGw2bjhaU2tvc2J2eVdHNG94SjEyd1VlLThTQnZhY1JBME9jUQ" target="_blank" rel="noopener">データセンターとの共生めざす事業者向け手引き策定へ 相次ぐ建設トラブル受け…大阪府・吉村知事が来月の協議会で - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTFBXZWRObEwyYWlDQ1dyclJaZHFWXy01bFhfek9PdTdNX2hxeG1SRWVueDNVS2gxVmowRzVSVFhlUVFwTWNVS1NTSzdQcmpRQkliVFp6cWFwMnIyZXF4eDQxTk1IQnRCemc" target="_blank" rel="noopener">弁護士法違反の罪 行政書士の男に懲役1年6か月、執行猶予3年の有罪判決 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 05:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE5UeFNMQnBiNUZsaTZKVEFxOFdIT1d5aktSRlNxMHZBajhzLTlickdSalFONkg5UG1QTkhkNGJjNTBKRlVRNWg1bGZKbE9tRVhJY1ZyQkhlNHFpdw" target="_blank" rel="noopener">「判決まで待ってもらいたかった」熱海土石流の民事裁判で旧原告団と現所有者の和解金は6億円超 新原告側は複雑な思い＝静岡・熱海市 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 21:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE9tX3EzNGNJS24zcnp6NGJQYWo5QTFVcklSOUlBc0hmRkQ4Tm02amhlWXZLdTRMaXhrRDBTMHFldTZNMXd0M29CcHNpMXQ4ckQyYzVKbHJjY1hGQQ" target="_blank" rel="noopener">「風呂の追い焚きをしていた」マンション7階で火事 住人の31歳女性が煙を吸い病院搬送 愛媛･松山市 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 20:23</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiV0FVX3lxTE0wOHk5TDdMcDdpMW9sN2JiZm8tOERwNGVJeEFQNHZKbXJpanhHalVld2htX1VsNXhtMmVXMlRqdldHT1J4ejRDNXdxX0R2RlVVdTlZQVh6VQ" target="_blank" rel="noopener">「風呂の追い焚きをしていた」マンション7階で火事 住人の31歳女性が煙を吸い病院搬送 愛媛･松山市 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 20:23</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE53TlhkZ3BtY2FtTG5YZ1pEX2RMX1JKWnZGS0h4NVZFRXF1Z2ZLaTFnM2pyU2hPNU1hU3ZfclRoTFJSbGozTzF6Slo4Tk1uWWp2eWRnSEhzUU95dw" target="_blank" rel="noopener">「アクアポニックス」に取り組む高校生が育てた食材の試食会 魚の養殖と植物の栽培を組み合わせた循環型農法【岡山】 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiV0FVX3lxTE83OC0tVFN0MVFldlk3MmNVN2V6VTN1NWhkR3dXQlI0SWxYdHVVTDAxb1VmZ0NXR0tPUnpnM2k2TFJTUW5XZmNtSVBPTlZTalNRX2xSY3VFMA" target="_blank" rel="noopener">タワーマンションで作業中のゴンドラ落下 吊るしていたワイヤー切れていたと判明 23歳・34歳・57歳の男性3人死亡 東京・江戸川区 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMidEFVX3lxTE8zQmFNUENmemNaX21pM1IzMzJab3U1WjZkakNnc1pGWnpEMnBDdVFaTFJJQWJlTjZSOTdWWGNUMGJZaGVHSDR4aDM0UEd0U01MbFBUMkpRS2dIX1c1bDVsMnNYQmRkOWhwV05PWHFIWndpUlVQ" target="_blank" rel="noopener">データセンター建設と地域の共生図る 政府のアクションプラン 赤沢経産大臣「バランスがとれた内容」 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiV0FVX3lxTE4yZXBHX0MyVHJKSE1iT0drQ1ZSQ2FRY2tVZW15aVJ2R012TFp4aEREWTM4WXZNUnlZRUZmVGpZUEdvX0Y1eEh0a2taOGQ1eXZtUXpaTWtfWQ" target="_blank" rel="noopener">データセンター建設と地域の共生図る 政府のアクションプラン 赤沢経産大臣「バランスがとれた内容」 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE5hMXBhTnBBbndkdjhuN041c0ZYUHhxVWJ2S2Q3aFlBZ0wyUDFsd0JadmpGZktHT1ZleXlCcFNEUWlPd2NoLXNSSWVObkFIWExEdU9VQnhNLWw1RnBtSjh1Qkd6cDBaaXM" target="_blank" rel="noopener">建設コストを約30％削減できて強度も高い ビニールハウスが新登場 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZEFVX3lxTE1qY2hxY005RV9uVjF1NzlPNnViZTdyYnAtYmphTU0tdnV1VWJtdUM1ZV9TZm1fZFVQMzZuVlhWSkdVSGV6Nkp5TzRlMFU4YllKVEE3eHY5b0tBSUx0ZUttT3FFOEI" target="_blank" rel="noopener">建設コストを約30％削減できて強度も高い ビニールハウスが新登場 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiV0FVX3lxTE53dGFQcnc5blBYM3poMHlyRTRReVlnZVY2YUNzSktWYlJ2TDk4LV9PUWFUX08ybThhd3lKb1gtSmtacDBDZXNNWkZheGkxSjZ1OWtQYUFVZw" target="_blank" rel="noopener">建設コストを約30％削減できて強度も高い ビニールハウスが新登場 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTFB2MVZlRUc2aDhPRTB6dWlRMWo2dWZPRHBKNnlZZ3RONzJWbnd3aHdib0Y0LTg0aUtXVHRlZ3JkcHduVnV1QXBoczJNdkFTWXB4UGhMRUhSRlhOUQ" target="_blank" rel="noopener">側溝の蓋「グレーチング」の盗難 鏡野町で相次ぐ 「転売目的か」紅葉の名所でも被害【岡山】 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTFBIS2x3UTYtaU0zRUFqNkVvbENVVDhtQ2pXUzVnZ2Jhd1NGZ0xyb3pYLVN1dERwSnBXTVpvUWV3RlQ2T3hEX05pYVdTczNkZkFpcVdjM1E5UkNjNnREdnkwdnpGN3lpcW8" target="_blank" rel="noopener">側溝の蓋「グレーチング」の盗難 鏡野町で相次ぐ 「転売目的か」紅葉の名所でも被害【岡山】 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE0yOWRCUVEtcjAwempwYnFpTHUyel9tS1NVcmg3OUttdnJMUlQzUVBCTXdUS3hIcV84cVFyTUdtOVNHVjFuOWFiYkNkcGg3NlFad0xFb2sydWc5QQ" target="_blank" rel="noopener">地元企業の経営者らが来年春の就職する高校生たちを応援 仕事のやりがいなどを伝える講座【岡山】 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE1XOTBNOHZHbE1qbDhuVmFaTF9jYWpXa3pMOHhMVVlTal90eDhfQkxxV3l6bUFSUkVMUFVsWjJvaDdRSUJIZkNvTnRKY2VHM25mOFAzYTZqZzRHZw" target="_blank" rel="noopener">コストコ誘致で揺れた赤磐市の新拠点構想 百条委が報告書提出「民間事業者と前市長の主導のもとに進められた」【岡山】 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE1iYURoNXN2Rmo4ZDJjd2NtbGdYWkdqdC0zanpFbzZyMmJiWVdTVURVa1ZDVTJVOUkxRkRXQnJZSFg1NHJ6blc2TWpOdXV2alFNTENFSzJGNzdmQQ" target="_blank" rel="noopener">細胞自体に青い色素を持つ世界でも2種類しかいない珍しい魚「ニシキテグリ」も 四国水族館で来年の干支「ひつじ」にちなんだ企画展【香川】 | 岡山・香川のニュース | 天気 | RSK山陽放送 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTFBkV2hUT1NlekRuaFB6V2ltYkRTUXM2N283Mmd0alZkOEJ2MGlTSEJNcDk4TE9ORHpydHlOX0xSZ3RYbTIwRXBjazZ5cTFuV2tDWHItUGFQUm5ObkF5MTlJeWpEZFVuUlk" target="_blank" rel="noopener">【麻生 生コン不正】「福岡市発注の工事等から排除」 副市長が厳格な措置表明 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 17:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZEFVX3lxTFBZWGxndVcwcmw1ZGlZTThqOTNoRXN5V1RVc3dybTRJXzhlUWNGeFJPTFFyOGFuT1RhY1dsbmE1QXJNUDlNdnFxSkJZbXV1Um9Qajh6UVNONXY5R3d1UEI5ODNpcGE" target="_blank" rel="noopener">【麻生 生コン不正】「福岡市発注の工事等から排除」 副市長が厳格な措置表明 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 17:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiV0FVX3lxTE5QZlZqOG1kQy1xUHktTmJjd09GSEpMcVZBQmFnXzZNQ0ZiemdCUGh6bVcxazJsWTl1cF9kWTgzUGpERy1rb3BxaHg5TF9rWUc0dEVMNm52MA" target="_blank" rel="noopener">埼玉県内で相次いで事件を起こし10の罪に問われた“全裸男” 西村大輔被告に懲役28年の実刑判決 さいたま地裁 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 17:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE91b3diTG00ZlMyblItT2ZyNnp6TXl3aUhkSVF6WkxmejJDWWE5NEttV3gyUU9KQ2k3bnpqUnlZcGJseXhzNHRWR2FVUUh5SzJLZkQ1bzFHTlF2TWxDbU1iWWJwTWJOaVk" target="_blank" rel="noopener">データセンター建設 騒音・排熱など周辺環境に影響は？大阪・箕面市が環境大臣に要望「エビデンスに基づいた環境基準を出してほしい」 | MBSニュース | 関西の最新ニュースを分かりやすく。 (1ページ) - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 16:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTFA2cTFONWlwQXBELVItbWRHMGdVMDNZUlRLbEJuTEpQZE9FU2RfaGYzNWNJY3Fwdk0zMDI1d2VuLW92QllrR1ZUdXZfRlhaMHo0b0RsSDVZa1Jycm5ST1J5ZTdKek53Mlk" target="_blank" rel="noopener">原発事故の除染土、秋田の国合同庁舎で再利用へ 1立方メートルを19日搬出 福島 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 16:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE9NcWcyMXM4bFNiRWE5eGczZE05bkVBOU42NTlfV1FWV0ZXVENtNnNydUFtUUhVel84X1VtTjY1YWhPVWVoeHVtc3hwNjZzd0pOVkNjckVXN1pRZw" target="_blank" rel="noopener">コンビニ駐車場でペダル踏み間違い 男に執行猶予つき有罪判決 15歳の息子失った遺族は控訴求める意向「誰も納得しない。世の父親代表としてまだ戦わないとあかん」 | MBSニュース | 関西の最新ニュースを分かりやすく。 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 16:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE1wREFpb05sYlpCbHU5SUhJM0ZaTTlNUThITnp1akpPMU1LRnNPWHpEcjdFb0JnbUwwb0E2NFdFRTdlUmwteC0yVkdONG5Sbk44VmlnMHoyTU9CUQ" target="_blank" rel="noopener">「殺すぞ」「いわすぞ」などと 路上で男性（25）を脅迫した疑いで男（60）を逮捕【香川】 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 13:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE5rSWk3LVNkUERxMl9LQkkxR1NsMjJxRzh4RnFUZExMa1l5dUtEQkRFOU52Yk9LYXVFa0pEdEp1M0FzOUxxcHRubG80Nm1VaGZuazk4Ni11Ui1NQQ" target="_blank" rel="noopener">熱海土石流の損害賠償訴訟 原告の約9割「115人」と現土地所有者の間で和解成立 金額非公表＝静岡 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 12:29</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE9iMmFrRVhnQ0tVb1VlNE5IZnAtS3pHT1RpUTNrdXFIMkRWYUxWSWQ2eWpRaFJUMzVCWVFKLXJMUWxJYXNuM3pkdlo2UDZXVXk4RlhkWWN4ZzBRTHdkbnhIQlI1X2hZbmc" target="_blank" rel="noopener">熱海土石流の損害賠償訴訟 原告の約9割「115人」と現土地所有者の間で和解成立 金額非公表＝静岡 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 12:29</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiV0FVX3lxTE00ZjFMZ2lCb1FSN3kzQWNES25qSzk0RE1GMWpSX3liTHZZbFNqaHN6ZC1yYkJLUnZzVVlLU3h3YXplU0t1QWJaNWltX0dtT1JUSUlNbFN2Yw" target="_blank" rel="noopener">熱海土石流の損害賠償訴訟 原告の約9割「115人」と現土地所有者の間で和解成立 金額非公表＝静岡 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 12:29</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE1hY1UxeVNJTENWVXdndC04dEpSNG05M3V4WEEteHNDX2hTQVNVYmtxcnhpY2lVdlplcHBQS1g0ZWhrMkZUM293aVdqNURWLV9EU3BRV0NDSXVYUQ" target="_blank" rel="noopener">鉄道で使用されている「すべり止めの砂」を受験生にプレゼント 津山まなびの鉄道館【岡山】 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE5wenJ2VTg1enZwb3RvVFFZc3d6ZGdrZE0wN080SGZkNThzZnIzRlJWNHZHZ0lxRWFGVDVaR3pOb2VtSVhWbkpSN0JtNFprbWp0R3dyaFM4cno5UQ" target="_blank" rel="noopener">久米南町産のゆずを味わって ぽん酢に、焼き菓子、チョコレートなども 百貨店で「ゆずフェア」20日まで【岡山】 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 11:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiV0FVX3lxTFB2Vks5TmNza0ZxQXZNcnMtUTNRcWdoR0dDY3dPaGZLM215b3lHTU9ScVY0dC1Db21Mc1dnMndOcFBtRUlNSU02V1BISFRaT1M0Zy0xZ2NXOA" target="_blank" rel="noopener">「ガードレール突き破り、約15メートル下まで…」タンクローリーが道路から崖下に転落…運転していた50代男性が病院搬送、長野・喬木村の県道…工事現場に軽油を配達する途中 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 11:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiV0FVX3lxTE9taTVSRWI2d0FqaF8teUZCU3FFVmR1WVh3NkNOa3I5OXNQQ0hUcGNfNEptdnpzV3Q2QjdTRVJYb0FIUmdhOEFEc0YxdlVLRkpidzd1RlhIYw" target="_blank" rel="noopener">北陸新幹線敦賀・大阪間の建設費 地方負担は「8%」程度に軽減 与党“来年度中の着工目指す” - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 11:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiY0FVX3lxTE9SaWJiOXNoZVZUVXRWdU5KRmxlaUdva2FuYkhyTHd0SUF2ek5KWUhGVnZaa1ZPLS1NZ3ZGT0J6cUZBVXpoOTE5SVJkbVVERXB4UEZzMFlFeW1oXzNoa1NBREc2RQ" target="_blank" rel="noopener">【倒産】昭和34年創業 町の電気工事業者が破産手続き開始決定 負債約７７００万円 ピーク時には年売上高約２億５０００万円も 損失計上、資金繰り限界で事業停止 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 11:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE9vdTlsTXBvUWYwbk1OYTNYUl9kNmkzNmdVZm53Vk1zdzN0QUFoT0dpcVlDbHFadldOa25YOWdSamw2M0lNSGczZHY5cnF5Vk83VWE0c3VicGZCdw" target="_blank" rel="noopener">奈良・平群町メガソーラー訴訟 住民側が『事業者側の上告棄却』訴え「終の棲家と思えるように…」最高裁に反論書面提出 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 09:37</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiV0FVX3lxTE5PYXB3dUg2SUxpcXN6M3ByZGVTWnlqdnZkOFRTUlowSjdjdU5zX3luMm1DUXFEYWFrUjg5UDhjQmpSRVpoMEFzXy01OTVNTHZScHFGLVdoSQ" target="_blank" rel="noopener">29階建てタワーマンションでゴンドラ落下 外壁工事中の作業員3人死亡 東京・江戸川区 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 23:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE4xdXJuWEhmTnNnS3N6aHVZVmpVaGFSWm1CSFdtSVNfOEt5VXIyNzlVbXlQVGJ4em1HN2NNcHdBOXZybWh6N1VIb19ibmQyTGN2OE9nVDhXNU1qZw" target="_blank" rel="noopener">「原発を設置し、運転する資格はない」浜岡原発の「永久停止」訴訟で原告側が3～5号機の「廃炉措置」へ訴えの変更を申し立て 中電側はデータ不正受け主張の追加など検討へ＝地裁浜松支部 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 21:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiV0FVX3lxTE00RDk3ck1rWnA4c2c0amM4bjkzcUpjb2Y1djhIUWtZYVJxTV9YOHlobU9kbHQ3XzAzMzd5S1FnakplNWR3eDk1aHRWYWw1N083N1hMQnRPWQ" target="_blank" rel="noopener">辺野古移設工事で奄美大島の石材搬入へ 沖縄防衛局が鹿児島県に伝える - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 20:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTFBqRGV0MXlFb1pXeV95VW0xdzhCd0tnak5mZHZHMUUwcDRUaFYzWjBkV2gwdFpLbWdPYmNBMmhnUXNlakVWWnpMUERaZEEtaTB3Q0Q0RWx2WDI2aWZkU1kxcVBFOTlJYVE" target="_blank" rel="noopener">辺野古移設工事で奄美大島の石材搬入へ 沖縄防衛局が鹿児島県に伝える - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 20:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTFB4bDlfNlB3VU03T1AtTDdHZ1F6SmtCRllUNUNLRGVHYnV2VWRrQm5IT2o0elRNYWt3M2F5WFZLZTNFdG84clFtNUdVc3BPOTg3NXluVzNnVHk5aU5NbUtySmVVRGZ1b00" target="_blank" rel="noopener">泊原発3号機の工事計画に関する審査がおおむね終了 原子力規制委が新たな論点を示さず 北海道電力は今後最終補正書を提出し認可の見込み - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 20:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE9FVmJlLTRIQ2VRTmVmbkV0dHdsSGswSDcxWmk1emFuRlBBakQ5ZzNSNnQ3M1lFWTA1RmE3MTBOa3V3OFc4bC0xZm9idmJ3RXdzZEdwTUxXV1k2Y0FGS0NETk9UNFpKZDA" target="_blank" rel="noopener">長崎知事に10億円の損害賠償を求めた住民訴訟に対応 弁護士費用の着手金1100万円を追加 補正予算案を県議会が可決 山梨 | 山梨のニュース | ＵＴＹテレビ山梨 (1ページ) - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 20:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE0wVzVBNEpxdVFaV1hIWkZacVhtam5TUFJPa2FjOHVQQ0tYQnlwOEZnTTllamZ5RzhJZ1Vrc1MyeXd5c2JqWFc2RjBOYWQtbGdSaF9Pa3dQR0Q0N2VhMXEtdUFOS1BWODQ" target="_blank" rel="noopener">プレイアースパーク 2028年春に開業延期へ 中東情勢の影響で工事のスケジュール見直し 当初は2027年夏予定 富山・南砺市 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 19:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZEFVX3lxTE9VWTZIcDF5TkdlUmpzVDdrVno5OTBYcENtcXl5ZEVndUZHVVJhTFRNcWg4UVpVa3NkTEhrY1FSNVA4cTJDbDczWUY5ZTVQeFFTY0puRkVIazZ0cXRxbllqSElHMjk" target="_blank" rel="noopener">金沢ゆかりの建築家・谷口吉郎・吉生親子が手がけた金沢市立玉川図書館 18日リニューアルオープン - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 19:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE9PaEhDYmhNV2FQZUFZWF9mcktZOFh4d29UWlZXTTNac0Yyb2tPaENBQmdEVk4xSFBLZDhoTF8zQ3ZiTlhlcFFsU0JCQ2ViZ0VLZmdRYkhScDdaM2dKVmRHdXNKXzhDZFE" target="_blank" rel="noopener">鳥取大学医学部附属病院の再整備事業 経済団体が文部科学省に財政支援求める提言書提出「力強い返答だったと思います」 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 19:19</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTFBMYnctUk9aSzVGMW1kRlBIX3VXR2Z0UnRzSE5EWHJUWmRSY0ZyU1JfYW1paTZESVpuY1dEakRTcDktMC10WW1ienRQZk5kNmRhX1dVdmNmRUl0YXJEc3hia19uVWJOZHc" target="_blank" rel="noopener">コストコ隣の複合商業施設開発が中止に 中古車販売「ガリバー」を展開する会社が協定を解約 「事業の進め方など市と考えに相違」 山梨・南アルプス市 | 山梨のニュース | ＵＴＹテレビ山梨 (1ページ) - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 19:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE5yZkRIV09MTXdsMlNwblhPWklYMnIzZ1ZFcE9hR09fcmRPM3dyV1JNS05YOVlMdVRlUVhxU29NZHlEbDZkLVJrMWFBb2x0M29obXFzUVRTQU1fbHZnakx1R3FtVE1ILTQ" target="_blank" rel="noopener">大西一史熊本市長に聞く「2026年の市政」自己採点は『70点』 庁舎問題や交通渋滞 来年の見通しは？ - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 18:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE0zRDRkOGJfU29TeFJVVnU3c2swa09EQzJkeEVBMi1UY1ZPOE9mYlpTdkY3NHVOT292aHkzNVRkSmI5VmtYTEh1bHN1Zl95RkFtNkEtSEoxNjQwRHdPeldWUk1wYzdrdDA" target="_blank" rel="noopener">｢児童の尊厳をないがしろにした犯行｣ “盗撮教員グループ”岡山県の元小学校教諭の男(28)に拘禁刑3年6か月 教員メンバー7人全員に有罪判決 名古屋地裁 | 名古屋・愛知・岐阜・三重のニュース【CBC news】 | CBC web (1ページ) - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 18:38</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE1ZYWF0ZmlXTWhZRzJOWlpzRGhPcExqbkVkcWVwZXloM1d0Y1d6Tk5OYnNkZzlwLWY2QmdXcDNBV0lLa0lOakxpUS1tM3dqdlVWRk5vc2pNd2ZTeUFzODM4QzlpVy11MHc" target="_blank" rel="noopener">“盗撮教員グループ” 岡山県の元小学校教諭の男(28)に拘禁刑3年6か月 教員メンバー7人全員が有罪判決に 名古屋地裁 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 18:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE5jcXo5eUs2QzFqT1RweGgzenRuQVlIT1RZenZVcmM2OG14dFgzZUtwZXVRUFdMVXcxWDNobDFwaTFqUnE5U0FsTkpVdHRvb0UzOUR5X05sb1c1Zw" target="_blank" rel="noopener">真庭市の県立高校再編 魅力ある学校づくりなどを求める意見書を県に提出【岡山】 | 岡山・香川のニュース | 天気 | RSK山陽放送 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 18:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTFBDNzM4OE5RSW9wVVFJSmFTXzBMWnctRkxvRVpSc2gtX29LdFVGN1Nac1BLT0p4YU8welI4U1R2UlpzTzBkVHVFZ0NMZXVEaFAwVEpyY0NVUW9TOTJ5Q0VvUWIxQjIySjA" target="_blank" rel="noopener">金沢ゆかりの建築家・谷口吉郎・吉生親子が手がけた金沢市立玉川図書館 18日リニューアルオープン - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 18:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiV0FVX3lxTFBsQmZjWmlIUWJmdklOTGlJWmpRTzJseWdjU1VJSVZ3MGxrY1owTEVBRmZlSFdLcUFFeGdwR0EtUTlVVVpMZjVna1J4d2l4TDdIOXJBZXdmOA" target="_blank" rel="noopener">金沢ゆかりの建築家・谷口吉郎・吉生親子が手がけた金沢市立玉川図書館 18日リニューアルオープン - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 18:01</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

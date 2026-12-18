@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-19 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">南日本新聞</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/minami/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9878f5a83ee2871f67a037cddadd426d9eb7b322?source=rss" target="_blank" rel="noopener">鹿児島・大隅半島の初動捜査が変わる…鹿屋に57人の新拠点「大隅警察センター」(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 20:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d9f0ee76a6642b6b795aa7b6347ef879822b44e6?source=rss" target="_blank" rel="noopener">海上自衛隊の元潜水艦長に罰金20万円　注意義務怠り、ボートに接触　鹿児島簡裁(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 20:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b0baeebe5c28f93f18d2829485abc59562af58ff?source=rss" target="_blank" rel="noopener">和泊町の県道、介護士女性のダンプカーが女性をはねる　通勤中「気付かなかった」(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 20:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f1666b641f1182767f9b1765f7f30b6726e21f98?source=rss" target="_blank" rel="noopener">鹿児島・霧島市の天降川で軽乗用車が転覆…車内の男性が死亡(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 19:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3efd9857c1eea3ac269c10c45f21432e63b4e3f0?source=rss" target="_blank" rel="noopener">認定こども園で2歳児を切り付けた元保育士…殺人未遂などの罪で懲役10年が確定(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 19:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b964e8718ba030a58e8f0b1eb9ae21adfd0c0fe6?source=rss" target="_blank" rel="noopener">朝の登校中、横断歩道で女子中学生が軽乗用車と衝突　鹿児島市(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 19:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a183b727fa7f2cc323cf5d30f358ad9e9a9d3ae2?source=rss" target="_blank" rel="noopener">公印や上司の印を無断で使用し文書を偽造　宮崎県小林市、職員5人を懲戒処分　補助金不正支出など不適切事案3件(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 08:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/24776eee713e29c166fe139acbbb744ce1d2818a?source=rss" target="_blank" rel="noopener">「地下銀行」東京で現金受け取り、カンボジアへ約35.3万ドル送金　容疑者2人逮捕(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 22:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ef1715e8e4e84e3f3ff36717d54f5ab1189d7947?source=rss" target="_blank" rel="noopener">鹿児島市の駐車場で深夜に…SNS発の恐喝未遂疑い、共犯の24歳男と17歳少女も逮捕(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 21:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b0833a1977cf4435a3137cfa768433624f669f9b?source=rss" target="_blank" rel="noopener">鹿児島の駐車場で…「言葉だけじゃだめだよね」と迫り200万円要求、19歳2人を再逮捕(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 20:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/40255851c651fd75440f618d8a4d8efb75b13a3a?source=rss" target="_blank" rel="noopener">鹿児島県の56歳女…「入金なければ各所にFAX」知人女性にSMSで恐喝未遂(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a8ccc7103928c4b06ee77dc7b1003df936045c8e?source=rss" target="_blank" rel="noopener">高速船甑島、しけで全便欠航(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 09:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/91fca682f3ff39675f89a909d0c023da9027eb23?source=rss" target="_blank" rel="noopener">鹿児島は「日本の入り口」だった…故・松尾千歳さんの連載を書籍化、18日に出版へ(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 22:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/523d5b15b9caf3284d6070e586b57c2feace7ae3?source=rss" target="_blank" rel="noopener">【速報】鹿児島市議の草刈り依頼問題　職員3人を懲戒処分　市が発表(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 12:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/875f09c568b8100800a6dc97101049292205ec51?source=rss" target="_blank" rel="noopener">妻の頭を打ち付け死亡させた男に拘禁刑4年　鹿児島地裁判決「危険で強い暴行一方的、悪質」(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 10:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/645470c6012d4fec7310c851435734c666a67bef?source=rss" target="_blank" rel="noopener">「使った記憶はないが、反応が出ているので間違いないと思う」――麻薬取締法違反容疑で女子大学生と男逮捕(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 00:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b4f8b81adb28fcafea8c17389e4055f8df88dabb?source=rss" target="_blank" rel="noopener">わいせつ目的で転倒させたか――女性2週間のけが(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 00:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a4db5ac37dfefd6d324031ef1c188512aba75c55?source=rss" target="_blank" rel="noopener">小型船衝突、1人死亡　奄美市名瀬小湊沖(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 23:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fa9bdeebd50b92db2ab4a9b63c043e880d321ed5?source=rss" target="_blank" rel="noopener">ティッシュ２組盗んだ疑い　32歳男を逮捕　紛失の鍵で知人女性宅に侵入か、ペットカメラに抜き取る姿(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 22:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1ac97bc01fbcf4129ce4d89bbef1f10b90a785e9?source=rss" target="_blank" rel="noopener">市道に80歳男性倒れ重体　電動車いすも転倒　垂水市(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 22:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e5484eadcb6ac87d792aa38b1a33b1fc51e47a47?source=rss" target="_blank" rel="noopener">【速報】Bワン鹿児島レブナイズ、敵地で連勝ならず　熊本に９１－１１８(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 21:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/726a2e8b287faba54062d46660306f49232b5f2a?source=rss" target="_blank" rel="noopener">覚醒剤使用の疑いで58歳男逮捕　奄美市で職務質問すると…注射器所持　奄美署　(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 18:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7f4bb4d91323272eb03ea49180cbf4ced7e73b03?source=rss" target="_blank" rel="noopener">【速報】長島町長に長岡氏、無投票で初当選(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 18:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2f75a411097174b03843cbec534907e050329511?source=rss" target="_blank" rel="noopener">業務中に自損事故、同僚に3カ月のけが　30代2等陸曹を減給1カ月の懲戒処分　　陸自第３高射特科群(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 17:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2aebb87901cebedcfaddbd1d18d5a30a1bf096d1?source=rss" target="_blank" rel="noopener">住居に侵入し、52万円盗んだ疑い――同様事案で逮捕3度目(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 22:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bcf1e4e6699867340b1d2d7cf6bf79db9a7a0983?source=rss" target="_blank" rel="noopener">【速報】Bワン鹿児島レブナイズ、敵地で快勝　熊本に１１１－８４(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 21:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/85e035c0f3ea20ed2d51f0ac4a9e0c54c51ed3e4?source=rss" target="_blank" rel="noopener">楠隼中（肝付町）の出願者数発表　県内外から170人出願　倍率２・８３倍(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 18:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3d73a8eda552ea5a7278f1c4013c776b8e7e9f62?source=rss" target="_blank" rel="noopener">面識ある女性に殴る蹴るの暴行、全治３カ月のけがをさせた疑いで男を逮捕―鹿児島・霧島署(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 18:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d898fb98759dedfa781bf727c2e4c527566af814?source=rss" target="_blank" rel="noopener">「公民館が燃えて屋根も落ちている」と通報　鹿児島県南大隅町根占の公民館全焼(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 10:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/11c269d34382793aa238f642def92fd0c9668970?source=rss" target="_blank" rel="noopener">所持金６円、無銭で宿泊・飲食か――「気分晴らすため」容疑者自ら110番(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-13 23:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a1726106232842d674222ffc3de65eda70d0d119?source=rss" target="_blank" rel="noopener">【速報】J3鹿児島ユナイテッド、年内最終戦は引き分け　ホームで松本に２－２(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-13 16:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c17dec54f4f4092592fc03eedddf3b07039ca545?source=rss" target="_blank" rel="noopener">【速報】阿久根市長選が告示　新人3人が立候補を届け出（午前9時現在）(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-13 10:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/95b1382291be9f6aa2320369c1a608a0f863555f?source=rss" target="_blank" rel="noopener">女性宅に何度も押しかけた疑い　20歳の無職男を逮捕　鹿児島県警(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-13 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/43802a3d7f24440c262db7620a9532f62eb45a9d?source=rss" target="_blank" rel="noopener">「ティップラン」竿先の変化、手応え格別、イカ釣りの面白さ満喫。水温が下がるにつれサイズアップも楽しみ！(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 11:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/517fe5d62ec0be5016937b3cd49536031c8fb329?source=rss" target="_blank" rel="noopener">鹿児島県下で飲酒運転の一斉取り締まり　自転車含む23件摘発(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 10:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f85c4766fd94845ba617a4638da41619340f5245?source=rss" target="_blank" rel="noopener">午前2時半…鹿児島市の県道、一斉検問で酒気帯び運転発覚　27歳男を現行犯逮捕(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 10:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/980d006381d5319e464125462f557c537a41884d?source=rss" target="_blank" rel="noopener">「腕時計あげる」と言われ……匿流の出し子加担か(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 22:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/90fb053d4702992d8d1bbf723b40a1b68866bb0a?source=rss" target="_blank" rel="noopener">園児切り付けの元保育士、上告しない意向　地裁、高裁とも懲役10年判決(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 21:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e76439372b201c2779bb61f1339dbca24c03c774?source=rss" target="_blank" rel="noopener">横断歩道で児童はねる事故相次ぐ　いずれも運転手の不注意か　姶良市と鹿児島市で2人負傷(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 20:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ce3f52d88174993f76ca1673b21eabfb9c0fb218?source=rss" target="_blank" rel="noopener">ニセ警察詐欺容疑で男逮捕　鹿児島県警姶良署、匿流受け子か(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 19:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/871eff5d8630482961723b21473191e6d977a7ba?source=rss" target="_blank" rel="noopener">県内インフルエンザ感染者、前週の1.5倍　3週連続で増加　川薩保健所管内が突出(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 18:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f6a2556ba1c4789125ad618c054331a85b1bef81?source=rss" target="_blank" rel="noopener">鹿児島市内の空き家に侵入、テレビ盗んだ疑い…39歳男を3度目の逮捕(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 16:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c48fe65563f56e1eb08e1f5c07e0ef1a5145961c?source=rss" target="_blank" rel="noopener">【速報】Bワン・鹿児島レブナイズ、青森に７７－８９で敗れる(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 21:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c8fdf6bb628f70a768012c99de7a3ba4fc9b70dc?source=rss" target="_blank" rel="noopener">10代女性のスカート内を撮影疑い　鹿児島県警、熊本県の31歳男を逮捕(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 17:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a480b0b71f3b1e9adf59abcf2bcaf0bbce0fc1b9?source=rss" target="_blank" rel="noopener">元職場に忍び込みカップ麺など15点盗んだ疑い　鹿児島市の無職男を逮捕　鹿児島中央署(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 17:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fefa714dc41c715bdb46feced9f90d8b063429fb?source=rss" target="_blank" rel="noopener">女性の体を触って撮影した疑い　鹿児島県警、不同意わいせつ容疑などで男を再逮捕(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 17:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/77e48863b44ae1a41e9243be7a5a754c54ca0eaa?source=rss" target="_blank" rel="noopener">「歩いて帰るのが疲れると思い」――鹿児島市の駐輪場で自転車盗　容疑の19歳男逮捕(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 23:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/71c4a58834432523eeb7e3d88e0e8fbd105c37e3?source=rss" target="_blank" rel="noopener">ＪＲ吉都線の運行再開　吉松―都城(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 22:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/500f2762a2d385a94f341cfd9b5e0e607abfbde4?source=rss" target="_blank" rel="noopener">ＪＲ吉都線で運行見合わせ　吉松―都城　信号設備に不具合(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 21:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/535749f1f530ca3c4cdc6f286589899c7ab0afcc?source=rss" target="_blank" rel="noopener">特殊詐欺「勧誘役」とみて男を再逮捕――SNSで20代男性に声をかけた疑い(南日本新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 20:35</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

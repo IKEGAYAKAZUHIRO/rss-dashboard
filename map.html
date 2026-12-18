@@ -1,0 +1,1182 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>新施設マップ｜建築ニュース Dashboard</title>
+  
+  
+  <meta name="description" content="新しい建築（計画公表・着工・竣工・オープン）のニュースを毎朝巡回し、地方別に地図で見せる一覧。運営: 池谷 和浩（いけがや・かずひろ）" />
+  <link rel="canonical" href="https://www.ikegaya.tokyo/rss-dashboard/map.html" />
+
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-19 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode ">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode active">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex items-center gap-3 flex-wrap">
+    <span class="font-semibold text-sm">🗾 新施設</span>
+    <span class="app-muted text-sm">配信済みの話題を地方別に表示（配信日ベース・元記事の日付順）</span>
+    <div class="ml-auto flex items-center gap-2">
+      <label for="days-slider" class="app-muted text-xs">表示日数</label>
+      <input id="days-slider" type="range" name="days"
+             min="1" max="14" value="1"
+             hx-get="/map/topics" hx-target="#map-pane" hx-swap="innerHTML"
+             hx-trigger="change"
+             hx-vals='js:{region: (window.__mapState||{}).region || "", type: (window.__mapState||{}).type || ""}'
+             oninput="document.getElementById('days-out').textContent = this.value + '日'" />
+      <span id="days-out" class="text-sm font-semibold tabular-nums">1日</span>
+    </div>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="map-layout">
+  <section class="dist-pane">
+    
+    <div id="map-pane"
+         hx-get="/map/topics?days=1" hx-trigger="load" hx-swap="innerHTML">
+      
+<div class="dist-head">
+  <span class="dist-count">
+    直近 1日の配信
+    <b>19</b>件
+    
+    
+  </span>
+  
+</div>
+
+
+
+<div class="type-filter" role="group" aria-label="用途で絞り込み">
+  <button class="type-chip is-active"
+          data-type="">全用途</button>
+  
+  <button class="type-chip"
+          data-type="商業" title="商業 1件">
+    🛍️ 商業 <span class="tc-n">1</span>
+  </button>
+  
+  <button class="type-chip"
+          data-type="宿泊" title="宿泊 2件">
+    🏨 宿泊 <span class="tc-n">2</span>
+  </button>
+  
+  <button class="type-chip"
+          data-type="文化" title="文化 4件">
+    🎨 文化 <span class="tc-n">4</span>
+  </button>
+  
+  <button class="type-chip"
+          data-type="レジャー・観光" title="レジャー・観光 1件">
+    🎡 レジャー・観光 <span class="tc-n">1</span>
+  </button>
+  
+  <button class="type-chip"
+          data-type="医療・福祉" title="医療・福祉 1件">
+    🏥 医療・福祉 <span class="tc-n">1</span>
+  </button>
+  
+  <button class="type-chip"
+          data-type="産業・物流" title="産業・物流 1件">
+    🏭 産業・物流 <span class="tc-n">1</span>
+  </button>
+  
+  <button class="type-chip"
+          data-type="その他" title="その他 9件">
+    · その他 <span class="tc-n">9</span>
+  </button>
+  
+</div>
+
+
+
+
+<div class="type-filter region-jump dist-region-jump" role="group" aria-label="地方へ移動">
+  
+  <button type="button" class="type-chip" data-r="北海道" onclick="mapRegionJump(this)"
+          title="北海道 2件へ移動">
+    📍北海道 <span class="tc-n">2</span>
+  </button>
+  
+  <button type="button" class="type-chip" data-r="東北" onclick="mapRegionJump(this)"
+          title="東北 2件へ移動">
+    📍東北 <span class="tc-n">2</span>
+  </button>
+  
+  <button type="button" class="type-chip" data-r="中部" onclick="mapRegionJump(this)"
+          title="中部 3件へ移動">
+    📍中部 <span class="tc-n">3</span>
+  </button>
+  
+  <button type="button" class="type-chip" data-r="近畿" onclick="mapRegionJump(this)"
+          title="近畿 3件へ移動">
+    📍近畿 <span class="tc-n">3</span>
+  </button>
+  
+  <button type="button" class="type-chip" data-r="中国" onclick="mapRegionJump(this)"
+          title="中国 4件へ移動">
+    📍中国 <span class="tc-n">4</span>
+  </button>
+  
+  <button type="button" class="type-chip" data-r="四国" onclick="mapRegionJump(this)"
+          title="四国 2件へ移動">
+    📍四国 <span class="tc-n">2</span>
+  </button>
+  
+  <button type="button" class="type-chip" data-r="九州・沖縄" onclick="mapRegionJump(this)"
+          title="九州・沖縄 2件へ移動">
+    📍九州・沖縄 <span class="tc-n">2</span>
+  </button>
+  
+  <button type="button" class="type-chip" data-r="全国・その他" onclick="mapRegionJump(this)"
+          title="全国・その他 1件へ移動">
+    📍全国・その他 <span class="tc-n">1</span>
+  </button>
+  
+</div>
+
+
+<div class="dist-scroll">
+
+  
+  <section class="region-group" data-jump="北海道">
+    <h3 class="region-head">📍 北海道 <span class="region-n">2</span></h3>
+    <ol class="dist-list">
+      
+      
+        
+        <li class="type-sep" aria-hidden="true">
+          <span class="type-sep-label">· その他</span>
+        </li>
+        
+        
+      <li class="dist-item">
+        <div class="dist-item-head">
+          <span class="badge llm" title="LLM意味判定で通過: 新厩舎竣工">🤖LLM</span>
+          <span class="badge type" title="その他">· その他</span>
+          <span class="badge block" title="着工/完成">🏗️ 着工/完成</span>
+          <span class="badge sent" title="このダッシュボードに載った配信日（メール送信日）">📨 配信 2026-12-19</span>
+          <span class="dist-date" title="元記事の日付">2026-12-18</span>
+        </div>
+        <a class="dist-title" href="https://news.yahoo.co.jp/articles/db63f7377832f5be91e35e3707db32105906bb3f?source=rss" target="_blank" rel="noopener">馬の生産学べる静内農業高校　企業が新たな厩舎を建設寄贈「将来を担う人材の育成を支援したい」北海道(STVニュース北海道)</a>
+        <div class="dist-meta">STVニュース北海道</div>
+        
+        
+      </li>
+      
+        
+      <li class="dist-item">
+        <div class="dist-item-head">
+          <span class="badge llm" title="LLM意味判定で通過: リニューアル開">🤖LLM</span>
+          <span class="badge type" title="その他">· その他</span>
+          <span class="badge block" title="オープン">🎉 オープン</span>
+          <span class="badge sent" title="このダッシュボードに載った配信日（メール送信日）">📨 配信 2026-12-19</span>
+          <span class="dist-date" title="元記事の日付">2026-12-18</span>
+        </div>
+        <a class="dist-title" href="https://news.yahoo.co.jp/articles/79009fbb6849c1e7a1a440a451461591f563d687?source=rss" target="_blank" rel="noopener">100万人目はオーストラリアからの観光客　旧道庁赤れんが庁舎リニューアルオープン以来100万人突破(HTB北海道ニュース)</a>
+        <div class="dist-meta">HTB北海道ニュース</div>
+        
+        
+      </li>
+      
+    </ol>
+  </section>
+  
+  <section class="region-group" data-jump="東北">
+    <h3 class="region-head">📍 東北 <span class="region-n">2</span></h3>
+    <ol class="dist-list">
+      
+      
+        
+        <li class="type-sep" aria-hidden="true">
+          <span class="type-sep-label">· その他</span>
+        </li>
+        
+        
+      <li class="dist-item">
+        <div class="dist-item-head">
+          <span class="badge llm" title="LLM意味判定で通過: 新施設オープン">🤖LLM</span>
+          <span class="badge type" title="その他">· その他</span>
+          <span class="badge block" title="オープン">🎉 オープン</span>
+          <span class="badge sent" title="このダッシュボードに載った配信日（メール送信日）">📨 配信 2026-12-19</span>
+          <span class="dist-date" title="元記事の日付">2026-12-18</span>
+        </div>
+        <a class="dist-title" href="https://news.yahoo.co.jp/articles/1ac463826fb94422b6814e67b85428347d63a9f9?source=rss" target="_blank" rel="noopener">子どもたちが国際的な視点と感覚を身につける　仙台国際ラボが１９日オープン(khb東日本放送)</a>
+        <div class="dist-meta">khb東日本放送</div>
+        
+        
+      </li>
+      
+        
+      <li class="dist-item">
+        <div class="dist-item-head">
+          <span class="badge llm" title="LLM意味判定で通過: 新教育施設">🤖LLM</span>
+          <span class="badge type" title="その他">· その他</span>
+          <span class="badge block" title="オープン">🎉 オープン</span>
+          <span class="badge sent" title="このダッシュボードに載った配信日（メール送信日）">📨 配信 2026-12-19</span>
+          <span class="dist-date" title="元記事の日付">2026-12-18</span>
+        </div>
+        <a class="dist-title" href="https://news.yahoo.co.jp/articles/eaa6cc839365a8b71746bcfc63f0128c751ab3dc?source=rss" target="_blank" rel="noopener">「仙台国際探究ラボ」がアエル8階に開設へ　外国人児童生徒に日本語指導など(tbc東北放送)</a>
+        <div class="dist-meta">tbc東北放送</div>
+        
+        
+      </li>
+      
+    </ol>
+  </section>
+  
+  <section class="region-group" data-jump="中部">
+    <h3 class="region-head">📍 中部 <span class="region-n">3</span></h3>
+    <ol class="dist-list">
+      
+      
+        
+        <li class="type-sep" aria-hidden="true">
+          <span class="type-sep-label">🛍️ 商業</span>
+        </li>
+        
+        
+      <li class="dist-item">
+        <div class="dist-item-head">
+          <span class="badge llm" title="LLM意味判定で通過: 建設計画発表">🤖LLM</span>
+          <span class="badge type" title="商業">🛍️ 商業</span>
+          <span class="badge block" title="計画公表">📐 計画公表</span>
+          <span class="badge sent" title="このダッシュボードに載った配信日（メール送信日）">📨 配信 2026-12-19</span>
+          <span class="dist-date" title="元記事の日付">2026-12-18</span>
+        </div>
+        <a class="dist-title" href="https://news.yahoo.co.jp/articles/b8216f8644ca76b3d781b5852848481c3481355f?source=rss" target="_blank" rel="noopener">浜松市長が選ぶ今年の漢字は「動」…旧松菱跡地の複合商業施設建設など　「動き出した浜松の動きを来年は加速化させたい」(静岡朝日テレビ)</a>
+        <div class="dist-meta">静岡朝日テレビ</div>
+        
+        
+      </li>
+      
+        
+        <li class="type-sep" aria-hidden="true">
+          <span class="type-sep-label">🎨 文化</span>
+        </li>
+        
+        
+      <li class="dist-item">
+        <div class="dist-item-head">
+          <span class="badge llm" title="LLM意味判定で通過: リニューアル">🤖LLM</span>
+          <span class="badge type" title="文化">🎨 文化</span>
+          <span class="badge block" title="オープン">🎉 オープン</span>
+          <span class="badge sent" title="このダッシュボードに載った配信日（メール送信日）">📨 配信 2026-12-19</span>
+          <span class="dist-date" title="元記事の日付">2026-12-18</span>
+        </div>
+        <a class="dist-title" href="https://news.yahoo.co.jp/articles/5c39dd760533c2f2c2eb5fe71835d75f9c959023?source=rss" target="_blank" rel="noopener">金沢・玉川図書館、リニューアル　初日から読書家、学生続々　(北國新聞社)</a>
+        <div class="dist-meta">北國新聞社</div>
+        
+        
+      </li>
+      
+        
+        <li class="type-sep" aria-hidden="true">
+          <span class="type-sep-label">🎡 レジャー・観光</span>
+        </li>
+        
+        
+      <li class="dist-item">
+        <div class="dist-item-head">
+          <span class="badge llm" title="LLM意味判定で通過: リニューアル開業">🤖LLM</span>
+          <span class="badge type" title="レジャー・観光">🎡 レジャー・観光</span>
+          <span class="badge block" title="オープン">🎉 オープン</span>
+          <span class="badge sent" title="このダッシュボードに載った配信日（メール送信日）">📨 配信 2026-12-19</span>
+          <span class="dist-date" title="元記事の日付">2026-12-18</span>
+        </div>
+        <a class="dist-title" href="https://news.yahoo.co.jp/articles/7cfc245866ee14b4dd78ca8dd300fb6a1b682c09?source=rss" target="_blank" rel="noopener">【絶景の富士山がみられる道の駅】12月19日にリニューアルオープン　道の駅・富士吉田　富士山を眺められるテラスや馬肉ハンバーグがウリ(UTYテレビ山梨)</a>
+        <div class="dist-meta">UTYテレビ山梨</div>
+        
+        
+      </li>
+      
+    </ol>
+  </section>
+  
+  <section class="region-group" data-jump="近畿">
+    <h3 class="region-head">📍 近畿 <span class="region-n">3</span></h3>
+    <ol class="dist-list">
+      
+      
+        
+        <li class="type-sep" aria-hidden="true">
+          <span class="type-sep-label">🏥 医療・福祉</span>
+        </li>
+        
+        
+      <li class="dist-item">
+        <div class="dist-item-head">
+          <span class="badge llm" title="LLM意味判定で通過: 施設計画">🤖LLM</span>
+          <span class="badge type" title="医療・福祉">🏥 医療・福祉</span>
+          <span class="badge block" title="計画公表">📐 計画公表</span>
+          <span class="badge sent" title="このダッシュボードに載った配信日（メール送信日）">📨 配信 2026-12-19</span>
+          <span class="dist-date" title="元記事の日付">2026-12-18</span>
+        </div>
+        <a class="dist-title" href="https://news.yahoo.co.jp/articles/0e46404c94e5986f5c9823361c69048699566b51?source=rss" target="_blank" rel="noopener">市民病院移行など11項目　松阪市長、今年の重大ニュース発表　三重(伊勢新聞)</a>
+        <div class="dist-meta">伊勢新聞</div>
+        
+        
+      </li>
+      
+        
+        <li class="type-sep" aria-hidden="true">
+          <span class="type-sep-label">🏭 産業・物流</span>
+        </li>
+        
+        
+      <li class="dist-item">
+        <div class="dist-item-head">
+          <span class="badge llm" title="LLM意味判定で通過: データセンター竣工">🤖LLM</span>
+          <span class="badge type" title="産業・物流">🏭 産業・物流</span>
+          <span class="badge block" title="着工/完成">🏗️ 着工/完成</span>
+          <span class="badge sent" title="このダッシュボードに載った配信日（メール送信日）">📨 配信 2026-12-19</span>
+          <span class="dist-date" title="元記事の日付">2026-12-18</span>
+        </div>
+        <a class="dist-title" href="https://news.yahoo.co.jp/articles/dba45fe9418cd21d27fba2d78f1c4ea5eb845be1?source=rss" target="_blank" rel="noopener">大阪のマンションで相次ぐ“異変”　住人に知らされることなく地下に「データセンター」完成　それ以来“熱風”が噴き出し床や気温が上昇する事態に　箕面市では“大規模”施設の建設予定に不安の声(関西テレビ)</a>
+        <div class="dist-meta">関西テレビ</div>
+        
+        
+      </li>
+      
+        
+        <li class="type-sep" aria-hidden="true">
+          <span class="type-sep-label">· その他</span>
+        </li>
+        
+        
+      <li class="dist-item">
+        <div class="dist-item-head">
+          <span class="badge llm" title="LLM意味判定で通過: 新VR施設">🤖LLM</span>
+          <span class="badge type" title="その他">· その他</span>
+          <span class="badge block" title="オープン">🎉 オープン</span>
+          <span class="badge sent" title="このダッシュボードに載った配信日（メール送信日）">📨 配信 2026-12-19</span>
+          <span class="dist-date" title="元記事の日付">2026-12-18</span>
+        </div>
+        <a class="dist-title" href="https://news.yahoo.co.jp/articles/a0dbb14e534aac13c2f27cb5aeea1264ae9bb09e?source=rss" target="_blank" rel="noopener">「まるでピラミッドの中を歩いている感じ」目の前に4500年前の景色広がり異世界への没入体験　国内最大級のVR体験施設『イマ―シブジャーニー大阪』がオープン(関西テレビ)</a>
+        <div class="dist-meta">関西テレビ</div>
+        
+        
+      </li>
+      
+    </ol>
+  </section>
+  
+  <section class="region-group" data-jump="中国">
+    <h3 class="region-head">📍 中国 <span class="region-n">4</span></h3>
+    <ol class="dist-list">
+      
+      
+        
+        <li class="type-sep" aria-hidden="true">
+          <span class="type-sep-label">· その他</span>
+        </li>
+        
+        
+      <li class="dist-item">
+        <div class="dist-item-head">
+          <span class="badge llm" title="LLM意味判定で通過: 新ミュージアム計画">🤖LLM</span>
+          <span class="badge type" title="その他">· その他</span>
+          <span class="badge block" title="オープン">🎉 オープン</span>
+          <span class="badge sent" title="このダッシュボードに載った配信日（メール送信日）">📨 配信 2026-12-19</span>
+          <span class="dist-date" title="元記事の日付">2026-12-18</span>
+        </div>
+        <a class="dist-title" href="https://news.yahoo.co.jp/articles/14631d1a6a48068325b10f869a622e38cc31c12f?source=rss" target="_blank" rel="noopener">名探偵コナンの世界観に没入…「新」青山剛昌ふるさと館　来年3月28日オープン　鳥取県北栄町(BSS山陰放送)</a>
+        <div class="dist-meta">BSS山陰放送</div>
+        
+        
+        <details class="mt-1">
+          <summary class="app-chip-accent app-chip" style="cursor:pointer; display:inline-block;" title="別配信元の同一ネタ。クリックで一覧を開閉">🔁重複1件 ▾</summary>
+          <ul class="mt-1 ml-2 space-y-1 text-xs" style="color: var(--text-muted);">
+            
+              <li>・ <a class="link" href="https://news.yahoo.co.jp/articles/83aa9f18e22a236e6af6a36a65626884863a6d7c?source=rss" target="_blank" rel="noopener">青山剛昌ふるさと館 リニューアルオープン2027年3月28日に決定 鳥取(ABEMA TIMES)</a> <span class="app-muted">— ABEMA TIMES</span></li>
+            
+          </ul>
+        </details>
+        
+      </li>
+      
+        
+      <li class="dist-item">
+        <div class="dist-item-head">
+          <span class="badge llm" title="LLM意味判定で通過: スキー場オープン">🤖LLM</span>
+          <span class="badge type" title="その他">· その他</span>
+          <span class="badge block" title="オープン">🎉 オープン</span>
+          <span class="badge sent" title="このダッシュボードに載った配信日（メール送信日）">📨 配信 2026-12-19</span>
+          <span class="dist-date" title="元記事の日付">2026-12-18</span>
+        </div>
+        <a class="dist-title" href="https://news.yahoo.co.jp/articles/81b8bd25dd17b44eb9bcdf51fdbb6853b143a18a?source=rss" target="_blank" rel="noopener">暖冬で降雪量は「0」だけど…人工雪のスキー場オープン　琴引フォレストパークスキー場(BSS山陰放送)</a>
+        <div class="dist-meta">BSS山陰放送</div>
+        
+        
+      </li>
+      
+        
+      <li class="dist-item">
+        <div class="dist-item-head">
+          <span class="badge llm" title="LLM意味判定で通過: 竣工報道">🤖LLM</span>
+          <span class="badge type" title="その他">· その他</span>
+          <span class="badge block" title="オープン">🎉 オープン</span>
+          <span class="badge sent" title="このダッシュボードに載った配信日（メール送信日）">📨 配信 2026-12-19</span>
+          <span class="dist-date" title="元記事の日付">2026-12-18</span>
+        </div>
+        <a class="dist-title" href="https://news.yahoo.co.jp/articles/fd1138e8564338e5d17069649d08b005ccc27f0f?source=rss" target="_blank" rel="noopener">新「青山剛昌ふるさと館」27年3月28日オープン　規模も期待も3倍「名探偵コナン」の世界満喫（鳥取）(TSKさんいん中央テレビ)</a>
+        <div class="dist-meta">TSKさんいん中央テレビ</div>
+        
+        
+        <details class="mt-1">
+          <summary class="app-chip-accent app-chip" style="cursor:pointer; display:inline-block;" title="別配信元の同一ネタ。クリックで一覧を開閉">🔁重複1件 ▾</summary>
+          <ul class="mt-1 ml-2 space-y-1 text-xs" style="color: var(--text-muted);">
+            
+              <li>・ <a class="link" href="https://news.yahoo.co.jp/articles/bc547ff422d3d9635bb85eb2925c80335f379ece?source=rss" target="_blank" rel="noopener">「名探偵コナン」作者の青山剛昌さんの記念館リニューアル前に公開　描きおろしのイラストや原画を展示、写真撮影のスポットも(読売テレビ)</a> <span class="app-muted">— 読売テレビ</span></li>
+            
+          </ul>
+        </details>
+        
+      </li>
+      
+        
+      <li class="dist-item">
+        <div class="dist-item-head">
+          <span class="badge llm" title="LLM意味判定で通過: 新アミューズ">🤖LLM</span>
+          <span class="badge type" title="その他">· その他</span>
+          <span class="badge block" title="オープン">🎉 オープン</span>
+          <span class="badge sent" title="このダッシュボードに載った配信日（メール送信日）">📨 配信 2026-12-19</span>
+          <span class="dist-date" title="元記事の日付">2026-12-18</span>
+        </div>
+        <a class="dist-title" href="https://news.yahoo.co.jp/articles/f6d9381229c9d08ec48e008cb00bf2d58acca685?source=rss" target="_blank" rel="noopener">屋内で本格ドリフト体験!乗り物アミューズメント施設「モビスク」がオープン　全国2店目　山口・下関(ｔｙｓテレビ山口)</a>
+        <div class="dist-meta">ｔｙｓテレビ山口</div>
+        
+        
+      </li>
+      
+    </ol>
+  </section>
+  
+  <section class="region-group" data-jump="四国">
+    <h3 class="region-head">📍 四国 <span class="region-n">2</span></h3>
+    <ol class="dist-list">
+      
+      
+        
+        <li class="type-sep" aria-hidden="true">
+          <span class="type-sep-label">🎨 文化</span>
+        </li>
+        
+        
+      <li class="dist-item">
+        <div class="dist-item-head">
+          <span class="badge llm" title="LLM意味判定で通過: 新ミュージアム">🤖LLM</span>
+          <span class="badge type" title="文化">🎨 文化</span>
+          <span class="badge block" title="オープン">🎉 オープン</span>
+          <span class="badge sent" title="このダッシュボードに載った配信日（メール送信日）">📨 配信 2026-12-19</span>
+          <span class="dist-date" title="元記事の日付">2026-12-18</span>
+        </div>
+        <a class="dist-title" href="https://news.yahoo.co.jp/articles/c8dc43716612ac0444dec23832c027e20780ff72?source=rss" target="_blank" rel="noopener">デザイナー石本藤雄さんの世界観満喫　松山に「デザインミュージアム」19日開館（愛媛）(愛媛新聞ONLINE)</a>
+        <div class="dist-meta">愛媛新聞ONLINE</div>
+        
+        
+        <details class="mt-1">
+          <summary class="app-chip-accent app-chip" style="cursor:pointer; display:inline-block;" title="別配信元の同一ネタ。クリックで一覧を開閉">🔁重複2件 ▾</summary>
+          <ul class="mt-1 ml-2 space-y-1 text-xs" style="color: var(--text-muted);">
+            
+              <li>・ <a class="link" href="https://news.yahoo.co.jp/articles/183127c1ba466121b2e0d785359dfc747ad4e03c?source=rss" target="_blank" rel="noopener">元「マリメッコ」石本藤雄さんミュージアム　松山で１９日オープン“フィンランド”×数々の陶芸作【愛媛】(テレビ愛媛)</a> <span class="app-muted">— テレビ愛媛</span></li>
+            
+              <li>・ <a class="link" href="https://news.yahoo.co.jp/articles/183d406edc7dd0ea707ed2f627900c8faa2b84f8?source=rss" target="_blank" rel="noopener">「石本藤雄デザインミュージアム」１９日オープン【愛媛】(eat愛媛朝日テレビ)</a> <span class="app-muted">— eat愛媛朝日テレビ</span></li>
+            
+          </ul>
+        </details>
+        
+      </li>
+      
+        
+      <li class="dist-item">
+        <div class="dist-item-head">
+          <span class="badge llm" title="LLM意味判定で通過: 竣工報道">🤖LLM</span>
+          <span class="badge type" title="文化">🎨 文化</span>
+          <span class="badge block" title="オープン">🎉 オープン</span>
+          <span class="badge sent" title="このダッシュボードに載った配信日（メール送信日）">📨 配信 2026-12-19</span>
+          <span class="dist-date" title="元記事の日付">2026-12-18</span>
+        </div>
+        <a class="dist-title" href="https://news.yahoo.co.jp/articles/33084d94415d359451232082991dee6f77919d7c?source=rss" target="_blank" rel="noopener">元マリメッコ・石本藤雄さんのミュージアムが松山・ロープウェー街に誕生 愛媛(あいテレビ)</a>
+        <div class="dist-meta">あいテレビ</div>
+        
+        
+      </li>
+      
+    </ol>
+  </section>
+  
+  <section class="region-group" data-jump="九州・沖縄">
+    <h3 class="region-head">📍 九州・沖縄 <span class="region-n">2</span></h3>
+    <ol class="dist-list">
+      
+      
+        
+        <li class="type-sep" aria-hidden="true">
+          <span class="type-sep-label">🏨 宿泊</span>
+        </li>
+        
+        
+      <li class="dist-item">
+        <div class="dist-item-head">
+          <span class="badge llm" title="LLM意味判定で通過: 新ホテル計画">🤖LLM</span>
+          <span class="badge type" title="宿泊">🏨 宿泊</span>
+          <span class="badge block" title="オープン">🎉 オープン</span>
+          <span class="badge sent" title="このダッシュボードに載った配信日（メール送信日）">📨 配信 2026-12-19</span>
+          <span class="dist-date" title="元記事の日付">2026-12-18</span>
+        </div>
+        <a class="dist-title" href="https://news.yahoo.co.jp/articles/7e0bdcda0ccc959052c4082ef0490756edc784a7?source=rss" target="_blank" rel="noopener">米ホテル会社「ハイアット」が熊本県初進出!大津町の複合開発で「ハイアットハウス」導入決定　2030年開業予定(RKK熊本放送)</a>
+        <div class="dist-meta">RKK熊本放送</div>
+        
+        
+      </li>
+      
+        
+      <li class="dist-item">
+        <div class="dist-item-head">
+          <span class="badge llm" title="LLM意味判定で通過: 複合施設計画">🤖LLM</span>
+          <span class="badge type" title="宿泊">🏨 宿泊</span>
+          <span class="badge block" title="計画公表">📐 計画公表</span>
+          <span class="badge sent" title="このダッシュボードに載った配信日（メール送信日）">📨 配信 2026-12-19</span>
+          <span class="dist-date" title="元記事の日付">2026-12-18</span>
+        </div>
+        <a class="dist-title" href="https://news.yahoo.co.jp/articles/9dddbb55b4a4f0ab329f6e4debd1f981de005bfd?source=rss" target="_blank" rel="noopener">大分駅東に複合施設、ホールやホテルで回遊促す　遊休地、大分市が利活用方針(西日本新聞me)</a>
+        <div class="dist-meta">西日本新聞</div>
+        
+        
+      </li>
+      
+    </ol>
+  </section>
+  
+  <section class="region-group" data-jump="全国・その他">
+    <h3 class="region-head">📍 全国・その他 <span class="region-n">1</span></h3>
+    <ol class="dist-list">
+      
+      
+        
+        <li class="type-sep" aria-hidden="true">
+          <span class="type-sep-label">🎨 文化</span>
+        </li>
+        
+        
+      <li class="dist-item">
+        <div class="dist-item-head">
+          <span class="badge llm" title="LLM意味判定で通過: リニューアル開館">🤖LLM</span>
+          <span class="badge type" title="文化">🎨 文化</span>
+          <span class="badge block" title="オープン">🎉 オープン</span>
+          <span class="badge sent" title="このダッシュボードに載った配信日（メール送信日）">📨 配信 2026-12-19</span>
+          <span class="dist-date" title="元記事の日付">2026-12-19</span>
+        </div>
+        <a class="dist-title" href="https://news.yahoo.co.jp/articles/998e1ca614211e187fcec512623242725af3fa36?source=rss" target="_blank" rel="noopener">【写真で読む旧海軍の歴史】呉・江田島に受け継がれる当時の面影(Wedge（ウェッジ）)</a>
+        <div class="dist-meta">Wedge（ウェッジ）</div>
+        
+        
+      </li>
+      
+    </ol>
+  </section>
+  
+
+</div>
+
+<script type="application/json" id="bubble-data">
+{"max_region": 4, "overflow": [{"items": [{"block": "\u30aa\u30fc\u30d7\u30f3", "block_emoji": "\ud83c\udf89", "dup_count": 0, "dups": [], "event_key": "\u5449\u5e02_\u5927\u548c\u30df\u30e5\u30fc\u30b8\u30a2\u30e0_\u30aa\u30fc\u30d7\u30f3", "id": 2990848, "llm": true, "llm_out": false, "llm_reason": "\u30ea\u30cb\u30e5\u30fc\u30a2\u30eb\u958b\u9928", "notified": "2026-12-19 07:22", "notified_date": "2026-12-19", "published": "2026-12-19 05:00", "published_date": "2026-12-19", "region": "\u5168\u56fd\u30fb\u305d\u306e\u4ed6", "source": "Wedge\uff08\u30a6\u30a7\u30c3\u30b8\uff09", "summary": "2026\u5e7411\u6708\u306e3\u9023\u4f11\u3002\u8a2a\u308c\u305f\u65e5\u306f\u6674\u5929\u3067\u3001\u7a4f\u3084\u304b\u306a\u702c\u6238\u5185\u306e\u6d77\u304c\u3088\u304f\u6620\u3048\u305f\u30024\u6708\u306b\u30ea\u30cb\u30e5\u30fc\u30a2\u30eb\u30aa\u30fc\u30d7\u30f3\u3057\u305f\u300c\u5927\u548c\u30df\u30e5\u30fc\u30b8\u30a2\u30e0\u300d\uff08\u5449\u5e02\u6d77\u4e8b\u6b74\u53f2\u79d1\u5b66\u9928\uff09\u306e\u5f71\u97ff\u3082\u3042\u3063\u3066\u304b\u3001\u5449\u306e\u8857\u306f\u591a\u304f\u306e\u4eba\u3067\u8cd1\u308f\u3063\u3066\u3044\u305f\u3002\u5e83", "title": "\u3010\u5199\u771f\u3067\u8aad\u3080\u65e7\u6d77\u8ecd\u306e\u6b74\u53f2\u3011\u5449\u30fb\u6c5f\u7530\u5cf6\u306b\u53d7\u3051\u7d99\u304c\u308c\u308b\u5f53\u6642\u306e\u9762\u5f71(Wedge\uff08\u30a6\u30a7\u30c3\u30b8\uff09)", "type": "\u6587\u5316", "type_emoji": "\ud83c\udfa8", "url": "https://news.yahoo.co.jp/articles/998e1ca614211e187fcec512623242725af3fa36?source=rss"}], "region": "\u5168\u56fd\u30fb\u305d\u306e\u4ed6"}], "regions": [{"items": [{"block": "\u7740\u5de5/\u5b8c\u6210", "block_emoji": "\ud83c\udfd7\ufe0f", "dup_count": 0, "dups": [], "event_key": "\u65b0\u3072\u3060\u304b\u753a_\u9759\u5185\u8fb2\u696d\u9ad8\u6821_\u53a9\u820e_\u7ae3\u5de5", "id": 2990372, "llm": true, "llm_out": false, "llm_reason": "\u65b0\u53a9\u820e\u7ae3\u5de5", "notified": "2026-12-19 07:22", "notified_date": "2026-12-19", "published": "2026-12-18 17:16", "published_date": "2026-12-18", "region": "\u5317\u6d77\u9053", "source": "STV\u30cb\u30e5\u30fc\u30b9\u5317\u6d77\u9053", "summary": "\u5168\u56fd\u306e\u516c\u7acb\u9ad8\u6821\u3067\u552f\u4e00\u3001\u99ac\u306e\u751f\u7523\u3092\u4e00\u8cab\u3057\u3066\u5b66\u3079\u308b\u9759\u5185\u8fb2\u696d\u9ad8\u6821\u3067\u3001\u672d\u5e4c\u306e\u4f1a\u793e\u304b\u3089\u5bc4\u8d08\u3055\u308c\u305f\u65b0\u305f\u306a\u53a9\u820e\u304c\u5b8c\u6210\u3057\u307e\u3057\u305f\u3002\u65b0\u3072\u3060\u304b\u753a\u306e\u9759\u5185\u8fb2\u696d\u9ad8\u6821\u3067\u958b\u304b\u308c\u305f\u306e\u306f\u3001\u65b0\u3057\u3044\u53a9\u820e\u306e\u7ae3\u5de5\u5f0f\u3067\u3059\u3002\u9759\u5185\u8fb2\u696d\u9ad8\u6821\u306f\u5168\u56fd\u306e\u516c\u7acb", "title": "\u99ac\u306e\u751f\u7523\u5b66\u3079\u308b\u9759\u5185\u8fb2\u696d\u9ad8\u6821\u3000\u4f01\u696d\u304c\u65b0\u305f\u306a\u53a9\u820e\u3092\u5efa\u8a2d\u5bc4\u8d08\u300c\u5c06\u6765\u3092\u62c5\u3046\u4eba\u6750\u306e\u80b2\u6210\u3092\u652f\u63f4\u3057\u305f\u3044\u300d\u5317\u6d77\u9053(STV\u30cb\u30e5\u30fc\u30b9\u5317\u6d77\u9053)", "type": "\u305d\u306e\u4ed6", "type_emoji": "\u00b7", "url": "https://news.yahoo.co.jp/articles/db63f7377832f5be91e35e3707db32105906bb3f?source=rss"}, {"block": "\u30aa\u30fc\u30d7\u30f3", "block_emoji": "\ud83c\udf89", "dup_count": 0, "dups": [], "event_key": "\u65e7\u9053\u5e81\u8d64\u308c\u3093\u304c\u5e81\u820e_\u30aa\u30fc\u30d7\u30f3", "id": 2992293, "llm": true, "llm_out": false, "llm_reason": "\u30ea\u30cb\u30e5\u30fc\u30a2\u30eb\u958b", "notified": "2026-12-19 07:22", "notified_date": "2026-12-19", "published": "2026-12-18 15:59", "published_date": "2026-12-18", "region": "\u5317\u6d77\u9053", "source": "HTB\u5317\u6d77\u9053\u30cb\u30e5\u30fc\u30b9", "summary": "\u65e7\u9053\u5e81\u8d64\u308c\u3093\u304c\u5e81\u820e\u306e\u5165\u9928\u8005\u304c\u53bb\u5e74\uff17\u6708\u306e\u30ea\u30cb\u30e5\u30fc\u30a2\u30eb\u30aa\u30fc\u30d7\u30f3\u4ee5\u6765\uff11\uff10\uff10\u4e07\u4eba\u306b\u9054\u3057\u30bb\u30ec\u30e2\u30cb\u30fc\u304c\u884c\u308f\u308c\u307e\u3057\u305f\u3002\u5927\u898f\u6a21\u6539\u4fee\u5de5\u4e8b\u3092\u7d42\u3048\u518d\u3073\u5165\u9928\u3067\u304d\u308b\u3088\u3046\u306b\u306a\u3063\u3066\u304b\u3089\u3001\u304a\u3088\u305d\uff11\u5e74\uff15\u304b\u6708\u3002\u5165\u9928\uff11\uff10\uff10\u4e07\u4eba\u76ee\u3068\u306a\u3063\u305f\u306e", "title": "100\u4e07\u4eba\u76ee\u306f\u30aa\u30fc\u30b9\u30c8\u30e9\u30ea\u30a2\u304b\u3089\u306e\u89b3\u5149\u5ba2\u3000\u65e7\u9053\u5e81\u8d64\u308c\u3093\u304c\u5e81\u820e\u30ea\u30cb\u30e5\u30fc\u30a2\u30eb\u30aa\u30fc\u30d7\u30f3\u4ee5\u6765100\u4e07\u4eba\u7a81\u7834(HTB\u5317\u6d77\u9053\u30cb\u30e5\u30fc\u30b9)", "type": "\u305d\u306e\u4ed6", "type_emoji": "\u00b7", "url": "https://news.yahoo.co.jp/articles/79009fbb6849c1e7a1a440a451461591f563d687?source=rss"}], "region": "\u5317\u6d77\u9053"}, {"items": [{"block": "\u30aa\u30fc\u30d7\u30f3", "block_emoji": "\ud83c\udf89", "dup_count": 0, "dups": [], "event_key": "\u4ed9\u53f0\u5e02_\u56fd\u969b\u30e9\u30dc_\u30aa\u30fc\u30d7\u30f3", "id": 2989007, "llm": true, "llm_out": false, "llm_reason": "\u65b0\u65bd\u8a2d\u30aa\u30fc\u30d7\u30f3", "notified": "2026-12-19 07:22", "notified_date": "2026-12-19", "published": "2026-12-18 18:33", "published_date": "2026-12-18", "region": "\u6771\u5317", "source": "khb\u6771\u65e5\u672c\u653e\u9001", "summary": "\u5b50\u3069\u3082\u305f\u3061\u306b\u56fd\u969b\u7684\u306a\u8996\u70b9\u3092\u990a\u3063\u3066\u3082\u3089\u304a\u3046\u3068\u3001\u4ed9\u53f0\u5e02\u304c\u904b\u55b6\u3059\u308b\u65b0\u305f\u306a\u6559\u80b2\u65bd\u8a2d\u304c\uff11\uff19\u65e5\u306b\u30aa\u30fc\u30d7\u30f3\u3057\u307e\u3059\u3002", "title": "\u5b50\u3069\u3082\u305f\u3061\u304c\u56fd\u969b\u7684\u306a\u8996\u70b9\u3068\u611f\u899a\u3092\u8eab\u306b\u3064\u3051\u308b\u3000\u4ed9\u53f0\u56fd\u969b\u30e9\u30dc\u304c\uff11\uff19\u65e5\u30aa\u30fc\u30d7\u30f3(khb\u6771\u65e5\u672c\u653e\u9001)", "type": "\u305d\u306e\u4ed6", "type_emoji": "\u00b7", "url": "https://news.yahoo.co.jp/articles/1ac463826fb94422b6814e67b85428347d63a9f9?source=rss"}, {"block": "\u30aa\u30fc\u30d7\u30f3", "block_emoji": "\ud83c\udf89", "dup_count": 0, "dups": [], "event_key": "\u4ed9\u53f0\u5e02_\u56fd\u969b\u63a2\u7a76\u30e9\u30dc_\u30aa\u30fc\u30d7\u30f3", "id": 2994104, "llm": true, "llm_out": false, "llm_reason": "\u65b0\u6559\u80b2\u65bd\u8a2d", "notified": "2026-12-19 07:22", "notified_date": "2026-12-19", "published": "2026-12-18 15:49", "published_date": "2026-12-18", "region": "\u6771\u5317", "source": "tbc\u6771\u5317\u653e\u9001", "summary": "\u5916\u56fd\u4eba\u306e\u5150\u7ae5\u751f\u5f92\u304c\u5897\u52a0\u50be\u5411\u306b\u3042\u308b\u3053\u3068\u3092\u53d7\u3051\u3001\u4ed9\u53f0\u5e02\u306f\u65e5\u672c\u8a9e\u306a\u3069\u3092\u6559\u3048\u308b\u65b0\u305f\u306a\u6559\u80b2\u65bd\u8a2d\u3092\u4ed9\u53f0\u99c5\u524d\u306b\u30aa\u30fc\u30d7\u30f3\u3055\u305b\u307e\u3059\u3002\u3010\u5199\u771f\u3092\u898b\u308b\u3011\u300c\u4ed9\u53f0\u56fd\u969b\u63a2\u7a76\u30e9\u30dc\u300d\u304c\u30a2\u30a8\u30eb8\u968e\u306b\u958b\u8a2d\u3078 \u5916\u56fd\u4eba\u5150\u7ae5\u751f\u5f92\u306b\u65e5\u672c\u8a9e\u6307\u5c0e\u306a\u3069", "title": "\u300c\u4ed9\u53f0\u56fd\u969b\u63a2\u7a76\u30e9\u30dc\u300d\u304c\u30a2\u30a8\u30eb8\u968e\u306b\u958b\u8a2d\u3078\u3000\u5916\u56fd\u4eba\u5150\u7ae5\u751f\u5f92\u306b\u65e5\u672c\u8a9e\u6307\u5c0e\u306a\u3069(tbc\u6771\u5317\u653e\u9001)", "type": "\u305d\u306e\u4ed6", "type_emoji": "\u00b7", "url": "https://news.yahoo.co.jp/articles/eaa6cc839365a8b71746bcfc63f0128c751ab3dc?source=rss"}], "region": "\u6771\u5317"}, {"items": [{"block": "\u8a08\u753b\u516c\u8868", "block_emoji": "\ud83d\udcd0", "dup_count": 0, "dups": [], "event_key": "\u6d5c\u677e\u5e02_\u65e7\u677e\u83f1\u8de1\u5730\u8907\u5408\u5546\u696d\u65bd\u8a2d_\u8a08\u753b\u516c\u8868", "id": 2992998, "llm": true, "llm_out": false, "llm_reason": "\u5efa\u8a2d\u8a08\u753b\u767a\u8868", "notified": "2026-12-19 07:22", "notified_date": "2026-12-19", "published": "2026-12-18 22:42", "published_date": "2026-12-18", "region": "\u4e2d\u90e8", "source": "\u9759\u5ca1\u671d\u65e5\u30c6\u30ec\u30d3", "summary": "\uff11\uff18\u65e5\u3001\u6d5c\u677e\u5e02\u306e\u4e2d\u91ce\u7950\u4ecb\u5e02\u9577\u304c\u5e74\u5185\u6700\u5f8c\u306e\u5b9a\u4f8b\u4f1a\u898b\u306b\u81e8\u307f\u3001\u81ea\u8eab\u304c\u9078\u3076\u4eca\u5e74\u306e\u6f22\u5b57\u3092\u300c\u52d5\u300d\u3068\u767a\u8868\u3057\u307e\u3057\u305f\u3002\u25bc\u4ff3\u512a\u30fb\u67f4\u54b2\u30b3\u30a6\u3055\u3093\u304c\u6d5c\u677e\u5e02\u306e\u68da\u7530\u3092\u8a2a\u308c\u7dbf\u82b1\u306e\u53ce\u7a6b\u306a\u3069\u3092\u4f53\u9a13 \uff12\uff10\uff11\uff17\u5e74\u306e\u5927\u6cb3\u30c9\u30e9\u30de\u3067\u4e95\u4f0a\u76f4\u864e\u5f79\u3092\u52d9", "title": "\u6d5c\u677e\u5e02\u9577\u304c\u9078\u3076\u4eca\u5e74\u306e\u6f22\u5b57\u306f\u300c\u52d5\u300d\u2026\u65e7\u677e\u83f1\u8de1\u5730\u306e\u8907\u5408\u5546\u696d\u65bd\u8a2d\u5efa\u8a2d\u306a\u3069\u3000\u300c\u52d5\u304d\u51fa\u3057\u305f\u6d5c\u677e\u306e\u52d5\u304d\u3092\u6765\u5e74\u306f\u52a0\u901f\u5316\u3055\u305b\u305f\u3044\u300d(\u9759\u5ca1\u671d\u65e5\u30c6\u30ec\u30d3)", "type": "\u5546\u696d", "type_emoji": "\ud83d\udecd\ufe0f", "url": "https://news.yahoo.co.jp/articles/b8216f8644ca76b3d781b5852848481c3481355f?source=rss"}, {"block": "\u30aa\u30fc\u30d7\u30f3", "block_emoji": "\ud83c\udf89", "dup_count": 0, "dups": [], "event_key": "\u91d1\u6ca2\u5e02_\u7389\u5ddd\u56f3\u66f8\u9928_\u30aa\u30fc\u30d7\u30f3", "id": 2998346, "llm": true, "llm_out": false, "llm_reason": "\u30ea\u30cb\u30e5\u30fc\u30a2\u30eb", "notified": "2026-12-19 07:22", "notified_date": "2026-12-19", "published": "2026-12-18 18:30", "published_date": "2026-12-18", "region": "\u4e2d\u90e8", "source": "\u5317\u570b\u65b0\u805e\u793e", "summary": "\u6539\u4fee\u5de5\u4e8b\u3067\u6628\u5e746\u6708\u672b\u304b\u3089\u4f11\u9928\u3057\u3066\u3044\u305f\u91d1\u6ca2\u5e02\u7389\u5ddd\u56f3\u66f8\u9928\uff08\u540c\u5e02\u7389\u5ddd\u753a\uff09\u306f18\u65e5\u3001\u5efa\u7bc9\u90e8\u5206\u306e\u6539\u4fee\u5b8c\u4e86\u306b\u4f34\u3044\u3001\u56f3\u66f8\u306e\u8cb8\u3057\u51fa\u3057\u696d\u52d9\u3092\u518d\u958b\u3057\u305f\u3002\u521d\u65e5\u304b\u3089\u8aad\u66f8\u5bb6\u3084\u5b66\u751f\u304c\u7d9a\u3005\u3068\u8a2a\u308c\u3001\u958b\u9928\u5f53\u521d\u306e\u610f\u5320\u304c\u5fa9\u5143\u3055\u308c\u305f\u9928\u5185\u3092\u898b", "title": "\u91d1\u6ca2\u30fb\u7389\u5ddd\u56f3\u66f8\u9928\u3001\u30ea\u30cb\u30e5\u30fc\u30a2\u30eb\u3000\u521d\u65e5\u304b\u3089\u8aad\u66f8\u5bb6\u3001\u5b66\u751f\u7d9a\u3005\u3000(\u5317\u570b\u65b0\u805e\u793e)", "type": "\u6587\u5316", "type_emoji": "\ud83c\udfa8", "url": "https://news.yahoo.co.jp/articles/5c39dd760533c2f2c2eb5fe71835d75f9c959023?source=rss"}, {"block": "\u30aa\u30fc\u30d7\u30f3", "block_emoji": "\ud83c\udf89", "dup_count": 0, "dups": [], "event_key": "\u5bcc\u58eb\u5409\u7530\u5e02_\u9053\u306e\u99c5_\u30aa\u30fc\u30d7\u30f3", "id": 2990961, "llm": true, "llm_out": false, "llm_reason": "\u30ea\u30cb\u30e5\u30fc\u30a2\u30eb\u958b\u696d", "notified": "2026-12-19 07:22", "notified_date": "2026-12-19", "published": "2026-12-18 12:00", "published_date": "2026-12-18", "region": "\u4e2d\u90e8", "source": "UTY\u30c6\u30ec\u30d3\u5c71\u68a8", "summary": "\u5e74\u9593200\u4e07\u4eba\u4ee5\u4e0a\u304c\u8a2a\u308c\u308b\u4eba\u6c17\u306e\u89b3\u5149\u65bd\u8a2d\u300c\u9053\u306e\u99c5\u5bcc\u58eb\u5409\u7530\u300d\u304c12\u670819\u65e5\u306b\u30ea\u30cb\u30e5\u30fc\u30a2\u30eb\u30aa\u30fc\u30d7\u30f3\u3057\u307e\u3059\u3002\u3010\u5199\u771f\u3092\u898b\u308b\u3011\u3010\u7d76\u666f\u306e\u5bcc\u58eb\u5c71\u304c\u307f\u3089\u308c\u308b\u9053\u306e\u99c5\u301112\u670819\u65e5\u306b\u30ea\u30cb\u30e5\u30fc\u30a2\u30eb\u30aa\u30fc\u30d7\u30f3 \u9053\u306e\u99c5\u30fb\u5bcc\u58eb\u5409\u7530", "title": "\u3010\u7d76\u666f\u306e\u5bcc\u58eb\u5c71\u304c\u307f\u3089\u308c\u308b\u9053\u306e\u99c5\u301112\u670819\u65e5\u306b\u30ea\u30cb\u30e5\u30fc\u30a2\u30eb\u30aa\u30fc\u30d7\u30f3\u3000\u9053\u306e\u99c5\u30fb\u5bcc\u58eb\u5409\u7530\u3000\u5bcc\u58eb\u5c71\u3092\u773a\u3081\u3089\u308c\u308b\u30c6\u30e9\u30b9\u3084\u99ac\u8089\u30cf\u30f3\u30d0\u30fc\u30b0\u304c\u30a6\u30ea(UTY\u30c6\u30ec\u30d3\u5c71\u68a8)", "type": "\u30ec\u30b8\u30e3\u30fc\u30fb\u89b3\u5149", "type_emoji": "\ud83c\udfa1", "url": "https://news.yahoo.co.jp/articles/7cfc245866ee14b4dd78ca8dd300fb6a1b682c09?source=rss"}], "region": "\u4e2d\u90e8"}, {"items": [{"block": "\u7740\u5de5/\u5b8c\u6210", "block_emoji": "\ud83c\udfd7\ufe0f", "dup_count": 0, "dups": [], "event_key": "\u5927\u962a\u5e02_\u30c7\u30fc\u30bf\u30bb\u30f3\u30bf\u30fc_\u7ae3\u5de5", "id": 2992228, "llm": true, "llm_out": false, "llm_reason": "\u30c7\u30fc\u30bf\u30bb\u30f3\u30bf\u30fc\u7ae3\u5de5", "notified": "2026-12-19 07:22", "notified_date": "2026-12-19", "published": "2026-12-18 19:18", "published_date": "2026-12-18", "region": "\u8fd1\u757f", "source": "\u95a2\u897f\u30c6\u30ec\u30d3", "summary": "\u79c1\u305f\u3061\u306e\u751f\u6d3b\u306b\u6b20\u304b\u305b\u306a\u3044\u30b9\u30de\u30fc\u30c8\u30d5\u30a9\u30f3\u306a\u3069\u306e\u5927\u91cf\u306e\u60c5\u5831\u3092\u51e6\u7406\u3059\u308b\u30c7\u30fc\u30bf\u30bb\u30f3\u30bf\u30fc\u306e\u5efa\u8a2d\u304c\u5168\u56fd\u3067\u5897\u3048\u3066\u3044\u307e\u3059\u3002\u81a8\u5927\u306a\u30c7\u30fc\u30bf\u3092\u96c6\u7a4d\u30fb\u51e6\u7406\u3059\u308b\u65bd\u8a2d\u3067\u3001\u5927\u91cf\u306e\u8a08\u7b97\u3092\u884c\u3046\u30b3\u30f3\u30d4\u30e5\u30fc\u30bf\u30fc\u304b\u3089\u306e\u71b1\u3092\u51b7\u5374\u3059\u308b\u65bd\u8a2d\u3084\u6392\u71b1", "title": "\u5927\u962a\u306e\u30de\u30f3\u30b7\u30e7\u30f3\u3067\u76f8\u6b21\u3050\u201c\u7570\u5909\u201d\u3000\u4f4f\u4eba\u306b\u77e5\u3089\u3055\u308c\u308b\u3053\u3068\u306a\u304f\u5730\u4e0b\u306b\u300c\u30c7\u30fc\u30bf\u30bb\u30f3\u30bf\u30fc\u300d\u5b8c\u6210\u3000\u305d\u308c\u4ee5\u6765\u201c\u71b1\u98a8\u201d\u304c\u5674\u304d\u51fa\u3057\u5e8a\u3084\u6c17\u6e29\u304c\u4e0a\u6607\u3059\u308b\u4e8b\u614b\u306b\u3000\u7b95\u9762\u5e02\u3067\u306f\u201c\u5927\u898f\u6a21\u201d\u65bd\u8a2d\u306e\u5efa\u8a2d\u4e88\u5b9a\u306b\u4e0d\u5b89\u306e\u58f0(\u95a2\u897f\u30c6\u30ec\u30d3)", "type": "\u7523\u696d\u30fb\u7269\u6d41", "type_emoji": "\ud83c\udfed", "url": "https://news.yahoo.co.jp/articles/dba45fe9418cd21d27fba2d78f1c4ea5eb845be1?source=rss"}, {"block": "\u30aa\u30fc\u30d7\u30f3", "block_emoji": "\ud83c\udf89", "dup_count": 0, "dups": [], "event_key": "\u5927\u962a\u5e02_\u30a4\u30de\u2015\u30b7\u30d6\u30b8\u30e3\u30fc\u30cb\u30fcVR\u4f53\u9a13\u65bd\u8a2d_\u30aa\u30fc\u30d7\u30f3", "id": 2992232, "llm": true, "llm_out": false, "llm_reason": "\u65b0VR\u65bd\u8a2d", "notified": "2026-12-19 07:22", "notified_date": "2026-12-19", "published": "2026-12-18 18:18", "published_date": "2026-12-18", "region": "\u8fd1\u757f", "source": "\u95a2\u897f\u30c6\u30ec\u30d3", "summary": "\u5927\u962a\u306b\u56fd\u5185\u6700\u5927\u7d1a\u306eVR\u4f53\u9a13\u65bd\u8a2d\u304c19 \u65e5\u30aa\u30fc\u30d7\u30f3\u3057\u307e\u3059\u3002\u72ec\u7279\u306a\u96f0\u56f2\u6c17\u306e\u3072\u308d\u30fc\u3044\u90e8\u5c4b\u3002VR\u30b4\u30fc\u30b0\u30eb\u3092\u7740\u7528\u3057\u3066\u898b\u305f\u8a18\u8005\u306f\u300c\u3044\u307e\u3001\u76ee\u306e\u524d\u306b\u304a\u3063\u304d\u3044\u30d4\u30e9\u30df\u30c3\u30c9\u304c\u3042\u308a\u307e\u3059\u300d\u3068\u9a5a\u304d\u307e\u3059\u3002VR\u30b4\u30fc\u30b0\u30eb\u3054\u3057\u306b\u76ee\u306e\u524d\u306b", "title": "\u300c\u307e\u308b\u3067\u30d4\u30e9\u30df\u30c3\u30c9\u306e\u4e2d\u3092\u6b69\u3044\u3066\u3044\u308b\u611f\u3058\u300d\u76ee\u306e\u524d\u306b4500\u5e74\u524d\u306e\u666f\u8272\u5e83\u304c\u308a\u7570\u4e16\u754c\u3078\u306e\u6ca1\u5165\u4f53\u9a13\u3000\u56fd\u5185\u6700\u5927\u7d1a\u306eVR\u4f53\u9a13\u65bd\u8a2d\u300e\u30a4\u30de\u2015\u30b7\u30d6\u30b8\u30e3\u30fc\u30cb\u30fc\u5927\u962a\u300f\u304c\u30aa\u30fc\u30d7\u30f3(\u95a2\u897f\u30c6\u30ec\u30d3)", "type": "\u305d\u306e\u4ed6", "type_emoji": "\u00b7", "url": "https://news.yahoo.co.jp/articles/a0dbb14e534aac13c2f27cb5aeea1264ae9bb09e?source=rss"}, {"block": "\u8a08\u753b\u516c\u8868", "block_emoji": "\ud83d\udcd0", "dup_count": 0, "dups": [], "event_key": "\u4e09\u91cd\u770c\u677e\u962a\u5e02_\u6c11\u9593\u65bd\u8a2d\u6574\u5099\u4e8b\u696d_\u8a08\u753b\u516c\u8868", "id": 2992467, "llm": true, "llm_out": false, "llm_reason": "\u65bd\u8a2d\u8a08\u753b", "notified": "2026-12-19 07:22", "notified_date": "2026-12-19", "published": "2026-12-18 08:00", "published_date": "2026-12-18", "region": "\u8fd1\u757f", "source": "\u4f0a\u52e2\u65b0\u805e", "summary": "\u3010\u677e\u962a\u3011\u4e09\u91cd\u770c\u306e\u7af9\u4e0a\u771f\u4eba\u677e\u962a\u5e02\u9577\u306f17\u65e5\u3001\u5e02\u5f79\u6240\u3067\u5b9a\u4f8b\u8a18\u8005\u4f1a\u898b\u306b\u81e8\u307f\u3001\u4eca\u5e74\u306e\u91cd\u5927\u30cb\u30e5\u30fc\u30b9\u3092\u767a\u8868\u3057\u305f\u30024\u6708\u306e\u300c\u677e\u962a\u5e02\u6c11\u75c5\u9662\u304c\u6307\u5b9a\u7ba1\u7406\u8005\u5236\u5ea6\u3078\u79fb\u884c\u300d\u3084\u30018\u6708\u306e\u300c\u677e\u962a\u99c5\u897f\u5730\u533a\u6c11\u9593\u65bd\u8a2d\u6574\u5099\u4e8b\u696d\u306e\u52df\u96c6\u958b\u59cb\u300d\u306a\u3069", "title": "\u5e02\u6c11\u75c5\u9662\u79fb\u884c\u306a\u306911\u9805\u76ee\u3000\u677e\u962a\u5e02\u9577\u3001\u4eca\u5e74\u306e\u91cd\u5927\u30cb\u30e5\u30fc\u30b9\u767a\u8868\u3000\u4e09\u91cd(\u4f0a\u52e2\u65b0\u805e)", "type": "\u533b\u7642\u30fb\u798f\u7949", "type_emoji": "\ud83c\udfe5", "url": "https://news.yahoo.co.jp/articles/0e46404c94e5986f5c9823361c69048699566b51?source=rss"}], "region": "\u8fd1\u757f"}, {"items": [{"block": "\u30aa\u30fc\u30d7\u30f3", "block_emoji": "\ud83c\udf89", "dup_count": 1, "dups": [{"source": "ABEMA TIMES", "title": "\u9752\u5c71\u525b\u660c\u3075\u308b\u3055\u3068\u9928 \u30ea\u30cb\u30e5\u30fc\u30a2\u30eb\u30aa\u30fc\u30d7\u30f32027\u5e743\u670828\u65e5\u306b\u6c7a\u5b9a \u9ce5\u53d6(ABEMA TIMES)", "url": "https://news.yahoo.co.jp/articles/83aa9f18e22a236e6af6a36a65626884863a6d7c?source=rss"}], "event_key": "\u5317\u6804\u753a_\u9752\u5c71\u525b\u660c\u3075\u308b\u3055\u3068\u9928_\u8a08\u753b\u516c\u8868", "id": 2988856, "llm": true, "llm_out": false, "llm_reason": "\u65b0\u30df\u30e5\u30fc\u30b8\u30a2\u30e0\u8a08\u753b", "notified": "2026-12-19 07:22", "notified_date": "2026-12-19", "published": "2026-12-18 19:10", "published_date": "2026-12-18", "region": "\u4e2d\u56fd", "source": "BSS\u5c71\u9670\u653e\u9001", "summary": "\u753a\u6c11\u306b\u611b\u3055\u308c\u308b\u61a9\u3044\u306e\u5834\u3092\u76ee\u6307\u3057\u307e\u3059\u3002\u30ea\u30cb\u30e5\u30fc\u30a2\u30eb\u30aa\u30fc\u30d7\u30f3\u306b\u5411\u3051\u3066\u53bb\u5e74\u304b\u3089\u65b0\u7bc9\u5de5\u4e8b\u304c\u9032\u3081\u3089\u308c\u3066\u304d\u305f\u3001\u9752\u5c71\u525b\u660c\u3075\u308b\u3055\u3068\u9928\u3002\u3053\u306e\u307b\u3069\u5efa\u7269\u306e\u5de5\u4e8b\u304c\u5b8c\u4e86\u3057\u300118\u65e5\u3001\u5b8c\u6210\u3057\u305f\u4e00\u90e8\u304c\u5831\u9053\u9663\u306b\u516c\u958b\u3055\u308c\u307e\u3057\u305f\u3002\u3010\u5199\u771f\u3092", "title": "\u540d\u63a2\u5075\u30b3\u30ca\u30f3\u306e\u4e16\u754c\u89b3\u306b\u6ca1\u5165\u2026\u300c\u65b0\u300d\u9752\u5c71\u525b\u660c\u3075\u308b\u3055\u3068\u9928\u3000\u6765\u5e743\u670828\u65e5\u30aa\u30fc\u30d7\u30f3\u3000\u9ce5\u53d6\u770c\u5317\u6804\u753a(BSS\u5c71\u9670\u653e\u9001)", "type": "\u305d\u306e\u4ed6", "type_emoji": "\u00b7", "url": "https://news.yahoo.co.jp/articles/14631d1a6a48068325b10f869a622e38cc31c12f?source=rss"}, {"block": "\u30aa\u30fc\u30d7\u30f3", "block_emoji": "\ud83c\udf89", "dup_count": 0, "dups": [], "event_key": "\u98ef\u5357\u753a_\u7434\u5f15\u30d5\u30a9\u30ec\u30b9\u30c8\u30d1\u30fc\u30af\u30b9\u30ad\u30fc\u5834_\u30aa\u30fc\u30d7\u30f3", "id": 2988859, "llm": true, "llm_out": false, "llm_reason": "\u30b9\u30ad\u30fc\u5834\u30aa\u30fc\u30d7\u30f3", "notified": "2026-12-19 07:22", "notified_date": "2026-12-19", "published": "2026-12-18 18:52", "published_date": "2026-12-18", "region": "\u4e2d\u56fd", "source": "BSS\u5c71\u9670\u653e\u9001", "summary": "12\u6708\u306b\u5165\u308a\u3001\u89b3\u6e2c\u3055\u308c\u305f\u964d\u96ea\u91cf\u306f0\u3002\u305d\u308c\u3067\u3082\u3001\u4eba\u5de5\u306e\u96ea\u3067\u5cf6\u6839\u770c\u98ef\u5357\u753a\u306e\u30b9\u30ad\u30fc\u5834\u306f18\u65e5\u3001\u5f85\u671b\u306e\u30aa\u30fc\u30d7\u30f3\u3092\u8fce\u3048\u307e\u3057\u305f\u3002\u3010\u5199\u771f\u3092\u898b\u308b\u3011\u6696\u51ac\u3067\u964d\u96ea\u91cf\u306f\u300c0\u300d\u3060\u3051\u3069\u2026\u4eba\u5de5\u96ea\u306e\u30b9\u30ad\u30fc\u5834\u30aa\u30fc\u30d7\u30f3 \u7434\u5f15\u30d5\u30a9\u30ec\u30b9\u30c8\u30d1", "title": "\u6696\u51ac\u3067\u964d\u96ea\u91cf\u306f\u300c0\u300d\u3060\u3051\u3069\u2026\u4eba\u5de5\u96ea\u306e\u30b9\u30ad\u30fc\u5834\u30aa\u30fc\u30d7\u30f3\u3000\u7434\u5f15\u30d5\u30a9\u30ec\u30b9\u30c8\u30d1\u30fc\u30af\u30b9\u30ad\u30fc\u5834(BSS\u5c71\u9670\u653e\u9001)", "type": "\u305d\u306e\u4ed6", "type_emoji": "\u00b7", "url": "https://news.yahoo.co.jp/articles/81b8bd25dd17b44eb9bcdf51fdbb6853b143a18a?source=rss"}, {"block": "\u30aa\u30fc\u30d7\u30f3", "block_emoji": "\ud83c\udf89", "dup_count": 1, "dups": [{"source": "\u8aad\u58f2\u30c6\u30ec\u30d3", "title": "\u300c\u540d\u63a2\u5075\u30b3\u30ca\u30f3\u300d\u4f5c\u8005\u306e\u9752\u5c71\u525b\u660c\u3055\u3093\u306e\u8a18\u5ff5\u9928\u30ea\u30cb\u30e5\u30fc\u30a2\u30eb\u524d\u306b\u516c\u958b\u3000\u63cf\u304d\u304a\u308d\u3057\u306e\u30a4\u30e9\u30b9\u30c8\u3084\u539f\u753b\u3092\u5c55\u793a\u3001\u5199\u771f\u64ae\u5f71\u306e\u30b9\u30dd\u30c3\u30c8\u3082(\u8aad\u58f2\u30c6\u30ec\u30d3)", "url": "https://news.yahoo.co.jp/articles/bc547ff422d3d9635bb85eb2925c80335f379ece?source=rss"}], "event_key": "\u5317\u6804\u753a_\u9752\u5c71\u525b\u660c\u3075\u308b\u3055\u3068\u9928_\u7ae3\u5de5", "id": 2991578, "llm": true, "llm_out": false, "llm_reason": "\u7ae3\u5de5\u5831\u9053", "notified": "2026-12-19 07:22", "notified_date": "2026-12-19", "published": "2026-12-18 18:51", "published_date": "2026-12-18", "region": "\u4e2d\u56fd", "source": "TSK\u3055\u3093\u3044\u3093\u4e2d\u592e\u30c6\u30ec\u30d3", "summary": "\u9ce5\u53d6\u770c\u5317\u6804\u753a\u51fa\u8eab\u3067\u4eba\u6c17\u6f2b\u753b\u300c\u540d\u63a2\u5075\u30b3\u30ca\u30f3\u300d\u306e\u4f5c\u8005\u30fb\u9752\u5c71\u525b\u660c\u3055\u3093\u306e\u4f5c\u54c1\u306a\u3069\u3092\u5c55\u793a\u3059\u308b\u300c\u9752\u5c71\u525b\u660c\u3075\u308b\u3055\u3068\u9928\u300d\u306e\u65b0\u3057\u3044\u5efa\u7269\u304c\u5b8c\u6210\u3057\u3001\u5831\u9053\u95a2\u4fc2\u8005\u306b\u516c\u958b\u3055\u308c\u307e\u3057\u305f\u3002\u30aa\u30fc\u30d7\u30f3\u306f2027\u5e743\u670828\u65e5\u3068\u6c7a\u307e\u308a\u307e\u3057\u305f\u3002", "title": "\u65b0\u300c\u9752\u5c71\u525b\u660c\u3075\u308b\u3055\u3068\u9928\u300d27\u5e743\u670828\u65e5\u30aa\u30fc\u30d7\u30f3\u3000\u898f\u6a21\u3082\u671f\u5f85\u30823\u500d\u300c\u540d\u63a2\u5075\u30b3\u30ca\u30f3\u300d\u306e\u4e16\u754c\u6e80\u55ab\uff08\u9ce5\u53d6\uff09(TSK\u3055\u3093\u3044\u3093\u4e2d\u592e\u30c6\u30ec\u30d3)", "type": "\u305d\u306e\u4ed6", "type_emoji": "\u00b7", "url": "https://news.yahoo.co.jp/articles/fd1138e8564338e5d17069649d08b005ccc27f0f?source=rss"}, {"block": "\u30aa\u30fc\u30d7\u30f3", "block_emoji": "\ud83c\udf89", "dup_count": 0, "dups": [], "event_key": "\u4e0b\u95a2\u5e02_\u30e2\u30d3\u30b9\u30af\u30a2\u30df\u30e5\u30fc\u30ba\u30e1\u30f3\u30c8_\u30aa\u30fc\u30d7\u30f3", "id": 2990806, "llm": true, "llm_out": false, "llm_reason": "\u65b0\u30a2\u30df\u30e5\u30fc\u30ba", "notified": "2026-12-19 07:22", "notified_date": "2026-12-19", "published": "2026-12-18 17:34", "published_date": "2026-12-18", "region": "\u4e2d\u56fd", "source": "\uff54\uff59\uff53\u30c6\u30ec\u30d3\u5c71\u53e3", "summary": "\u56fd\u5185\u30672\u756a\u76ee\u3067\u3059\u3002\u5c71\u53e3\u770c\u4e0b\u95a2\u5e02\u306b\u5c4b\u5185\u3067\u96fb\u52d5\u30b4\u30fc\u30ab\u30fc\u30c8\u306a\u3069\u304c\u697d\u3057\u3081\u308b\u65bd\u8a2d\u304c\u30aa\u30fc\u30d7\u30f3\u3057\u307e\u3057\u305f\u3002\u3010\u5199\u771f\u3092\u898b\u308b\u3011\u5c4b\u5185\u3067\u672c\u683c\u30c9\u30ea\u30d5\u30c8\u4f53\u9a13!\u4e57\u308a\u7269\u30a2\u30df\u30e5\u30fc\u30ba\u30e1\u30f3\u30c8\u65bd\u8a2d\u300c\u30e2\u30d3\u30b9\u30af\u300d\u304c\u30aa\u30fc\u30d7\u30f3 \u5168\u56fd2\u5e97\u76ee \u5c71\u53e3\u30fb\u4e0b\u95a2", "title": "\u5c4b\u5185\u3067\u672c\u683c\u30c9\u30ea\u30d5\u30c8\u4f53\u9a13!\u4e57\u308a\u7269\u30a2\u30df\u30e5\u30fc\u30ba\u30e1\u30f3\u30c8\u65bd\u8a2d\u300c\u30e2\u30d3\u30b9\u30af\u300d\u304c\u30aa\u30fc\u30d7\u30f3\u3000\u5168\u56fd2\u5e97\u76ee\u3000\u5c71\u53e3\u30fb\u4e0b\u95a2(\uff54\uff59\uff53\u30c6\u30ec\u30d3\u5c71\u53e3)", "type": "\u305d\u306e\u4ed6", "type_emoji": "\u00b7", "url": "https://news.yahoo.co.jp/articles/f6d9381229c9d08ec48e008cb00bf2d58acca685?source=rss"}], "region": "\u4e2d\u56fd"}, {"items": [{"block": "\u30aa\u30fc\u30d7\u30f3", "block_emoji": "\ud83c\udf89", "dup_count": 2, "dups": [{"source": "\u30c6\u30ec\u30d3\u611b\u5a9b", "title": "\u5143\u300c\u30de\u30ea\u30e1\u30c3\u30b3\u300d\u77f3\u672c\u85e4\u96c4\u3055\u3093\u30df\u30e5\u30fc\u30b8\u30a2\u30e0\u3000\u677e\u5c71\u3067\uff11\uff19\u65e5\u30aa\u30fc\u30d7\u30f3\u201c\u30d5\u30a3\u30f3\u30e9\u30f3\u30c9\u201d\u00d7\u6570\u3005\u306e\u9676\u82b8\u4f5c\u3010\u611b\u5a9b\u3011(\u30c6\u30ec\u30d3\u611b\u5a9b)", "url": "https://news.yahoo.co.jp/articles/183127c1ba466121b2e0d785359dfc747ad4e03c?source=rss"}, {"source": "eat\u611b\u5a9b\u671d\u65e5\u30c6\u30ec\u30d3", "title": "\u300c\u77f3\u672c\u85e4\u96c4\u30c7\u30b6\u30a4\u30f3\u30df\u30e5\u30fc\u30b8\u30a2\u30e0\u300d\uff11\uff19\u65e5\u30aa\u30fc\u30d7\u30f3\u3010\u611b\u5a9b\u3011(eat\u611b\u5a9b\u671d\u65e5\u30c6\u30ec\u30d3)", "url": "https://news.yahoo.co.jp/articles/183d406edc7dd0ea707ed2f627900c8faa2b84f8?source=rss"}], "event_key": "\u677e\u5c71\u5e02_\u30c7\u30b6\u30a4\u30f3\u30df\u30e5\u30fc\u30b8\u30a2\u30e0_\u30aa\u30fc\u30d7\u30f3", "id": 2991897, "llm": true, "llm_out": false, "llm_reason": "\u65b0\u30df\u30e5\u30fc\u30b8\u30a2\u30e0", "notified": "2026-12-19 07:22", "notified_date": "2026-12-19", "published": "2026-12-18 20:16", "published_date": "2026-12-18", "region": "\u56db\u56fd", "source": "\u611b\u5a9b\u65b0\u805eONLINE", "summary": "\u30d5\u30a3\u30f3\u30e9\u30f3\u30c9\u3092\u4ee3\u8868\u3059\u308b\u30d5\u30a1\u30d6\u30ea\u30c3\u30af\u30d6\u30e9\u30f3\u30c9\u300c\u30de\u30ea\u30e1\u30c3\u30b3\u300d\u3084\u8001\u8217\u88fd\u9676\u6240\u300c\u30a2\u30e9\u30d3\u30a2\u300d\u3067\u9577\u5e74\u6d3b\u8e8d\u3057\u305f\u7825\u90e8\u753a\u51fa\u8eab\u306e\u30a2\u30fc\u30c6\u30a3\u30b9\u30c8\u3001\u30c7\u30b6\u30a4\u30ca\u30fc\u306e\u77f3\u672c\u85e4\u96c4\u3055\u3093\uff0885\uff09\u306e\u30c7\u30b6\u30a4\u30f3\u30df\u30e5\u30fc\u30b8\u30a2\u30e0\u304c19\u65e5\u3001\u677e\u5c71\u5e02\u5927\u8857\u90533\u4e01", "title": "\u30c7\u30b6\u30a4\u30ca\u30fc\u77f3\u672c\u85e4\u96c4\u3055\u3093\u306e\u4e16\u754c\u89b3\u6e80\u55ab\u3000\u677e\u5c71\u306b\u300c\u30c7\u30b6\u30a4\u30f3\u30df\u30e5\u30fc\u30b8\u30a2\u30e0\u300d19\u65e5\u958b\u9928\uff08\u611b\u5a9b\uff09(\u611b\u5a9b\u65b0\u805eONLINE)", "type": "\u6587\u5316", "type_emoji": "\ud83c\udfa8", "url": "https://news.yahoo.co.jp/articles/c8dc43716612ac0444dec23832c027e20780ff72?source=rss"}, {"block": "\u30aa\u30fc\u30d7\u30f3", "block_emoji": "\ud83c\udf89", "dup_count": 0, "dups": [], "event_key": "\u677e\u5c71\u5e02_\u77f3\u672c\u85e4\u96c4\u30df\u30e5\u30fc\u30b8\u30a2\u30e0_\u7ae3\u5de5", "id": 2991253, "llm": true, "llm_out": false, "llm_reason": "\u7ae3\u5de5\u5831\u9053", "notified": "2026-12-19 07:22", "notified_date": "2026-12-19", "published": "2026-12-18 18:37", "published_date": "2026-12-18", "region": "\u56db\u56fd", "source": "\u3042\u3044\u30c6\u30ec\u30d3", "summary": "\u5317\u6b27\u3092\u4ee3\u8868\u3059\u308b\u30c7\u30b6\u30a4\u30f3\u30d6\u30e9\u30f3\u30c9\u300c\u30de\u30ea\u30e1\u30c3\u30b3\u300d\u306a\u3069\u3067\u6d3b\u8e8d\u3057\u305f\u611b\u5a9b\u770c\u7825\u90e8\u753a\u51fa\u8eab\u306e\u30c7\u30b6\u30a4\u30ca\u30fc\u3001\u77f3\u672c\u85e4\u96c4\u3055\u3093\u306e\u30df\u30e5\u30fc\u30b8\u30a2\u30e0\u304c\u3001\u677e\u5c71\u5e02\u306b19\u65e5\u3001\u958b\u9928\u3059\u308b\u306e\u3092\u524d\u306b\u5185\u90e8\u304c\u5831\u9053\u9663\u306b\u516c\u958b\u3055\u308c\u307e\u3057\u305f\u3002\u3010\u753b\u50cf\u3092\u898b\u308b\u3011\u5143\u30de\u30ea", "title": "\u5143\u30de\u30ea\u30e1\u30c3\u30b3\u30fb\u77f3\u672c\u85e4\u96c4\u3055\u3093\u306e\u30df\u30e5\u30fc\u30b8\u30a2\u30e0\u304c\u677e\u5c71\u30fb\u30ed\u30fc\u30d7\u30a6\u30a7\u30fc\u8857\u306b\u8a95\u751f \u611b\u5a9b(\u3042\u3044\u30c6\u30ec\u30d3)", "type": "\u6587\u5316", "type_emoji": "\ud83c\udfa8", "url": "https://news.yahoo.co.jp/articles/33084d94415d359451232082991dee6f77919d7c?source=rss"}], "region": "\u56db\u56fd"}, {"items": [{"block": "\u30aa\u30fc\u30d7\u30f3", "block_emoji": "\ud83c\udf89", "dup_count": 0, "dups": [], "event_key": "\u5927\u6d25\u753a_\u30cf\u30a4\u30a2\u30c3\u30c8\u30db\u30c6\u30eb_\u8a08\u753b\u516c\u8868", "id": 2991096, "llm": true, "llm_out": false, "llm_reason": "\u65b0\u30db\u30c6\u30eb\u8a08\u753b", "notified": "2026-12-19 07:22", "notified_date": "2026-12-19", "published": "2026-12-18 18:14", "published_date": "2026-12-18", "region": "\u4e5d\u5dde\u30fb\u6c96\u7e04", "source": "RKK\u718a\u672c\u653e\u9001", "summary": "\u718a\u672c\u770c\u5927\u6d25\u753a\u3067\u9032\u3080\u8907\u5408\u958b\u767a\u306e\u4e00\u74b0\u3067\u3001\u30a2\u30e1\u30ea\u30ab\u306e\u30db\u30c6\u30eb\u30b0\u30eb\u30fc\u30d7\u3001\u300c\u30cf\u30a4\u30a2\u30c3\u30c8\u300d\u304c\u770c\u5185\u521d\u9032\u51fa\u3057\u307e\u3059\u3002\u3010\u5199\u771f\u3092\u898b\u308b\u3011\u7c73\u30db\u30c6\u30eb\u4f1a\u793e\u300c\u30cf\u30a4\u30a2\u30c3\u30c8\u300d\u304c\u718a\u672c\u770c\u521d\u9032\u51fa!\u5927\u6d25\u753a\u306e\u8907\u5408\u958b\u767a\u3067\u300c\u30cf\u30a4\u30a2\u30c3\u30c8\u30cf\u30a6\u30b9\u300d\u5c0e\u5165\u6c7a\u5b9a", "title": "\u7c73\u30db\u30c6\u30eb\u4f1a\u793e\u300c\u30cf\u30a4\u30a2\u30c3\u30c8\u300d\u304c\u718a\u672c\u770c\u521d\u9032\u51fa!\u5927\u6d25\u753a\u306e\u8907\u5408\u958b\u767a\u3067\u300c\u30cf\u30a4\u30a2\u30c3\u30c8\u30cf\u30a6\u30b9\u300d\u5c0e\u5165\u6c7a\u5b9a\u30002030\u5e74\u958b\u696d\u4e88\u5b9a(RKK\u718a\u672c\u653e\u9001)", "type": "\u5bbf\u6cca", "type_emoji": "\ud83c\udfe8", "url": "https://news.yahoo.co.jp/articles/7e0bdcda0ccc959052c4082ef0490756edc784a7?source=rss"}, {"block": "\u8a08\u753b\u516c\u8868", "block_emoji": "\ud83d\udcd0", "dup_count": 0, "dups": [], "event_key": "\u5927\u5206\u5e02_\u99c5\u6771\u8907\u5408\u65bd\u8a2d_\u8a08\u753b\u516c\u8868", "id": 2996628, "llm": true, "llm_out": false, "llm_reason": "\u8907\u5408\u65bd\u8a2d\u8a08\u753b", "notified": "2026-12-19 07:22", "notified_date": "2026-12-19", "published": "2026-12-18 12:32", "published_date": "2026-12-18", "region": "\u4e5d\u5dde\u30fb\u6c96\u7e04", "source": "\u897f\u65e5\u672c\u65b0\u805e", "summary": "\u5927\u5206\u5e02\u306f17\u65e5\u3001JR\u5927\u5206\u99c5\u6771\u5074\u306e\u5e02\u6709\u5730\u8a08\u7d041\u4e078500\u5e73\u65b9\u30e1\u30fc\u30c8\u30eb\u306b\u3001\u6570\u5343\u5e2d\u306e\u591a\u76ee\u7684\u30db\u30fc\u30eb\u3084\u30db\u30c6\u30eb\u306a\u3069\u3092\u5099\u3048\u305f\u8907\u5408\u65bd\u8a2d\u3092\u5efa\u8a2d\u3059\u308b\u5229\u6d3b\u7528\u65b9\u91dd\u3092\u767a\u8868\u3057\u305f\u3002\u99c5\u30d3\u30eb\u306e\u5546\u696d\u65bd\u8a2d\u300c\u30a2\u30df\u30e5\u30d7\u30e9\u30b6\u304a\u304a\u3044\u305f\u300d\u3084\u3001\u8fd1\u96a3\u306e", "title": "\u5927\u5206\u99c5\u6771\u306b\u8907\u5408\u65bd\u8a2d\u3001\u30db\u30fc\u30eb\u3084\u30db\u30c6\u30eb\u3067\u56de\u904a\u4fc3\u3059\u3000\u904a\u4f11\u5730\u3001\u5927\u5206\u5e02\u304c\u5229\u6d3b\u7528\u65b9\u91dd(\u897f\u65e5\u672c\u65b0\u805eme)", "type": "\u5bbf\u6cca", "type_emoji": "\ud83c\udfe8", "url": "https://news.yahoo.co.jp/articles/9dddbb55b4a4f0ab329f6e4debd1f981de005bfd?source=rss"}], "region": "\u4e5d\u5dde\u30fb\u6c96\u7e04"}], "selected": null, "selected_type": null}
+</script>
+
+<script>
+  // 地域ショートカット: 下段リスト(.dist-scroll)を該当地方の見出しへスクロール。
+  // data-r を使い、地図の data-region クリックハンドラとは独立。
+  window.mapRegionJump = function (btn) {
+    var pane = btn.closest("#map-pane") || document;
+    var scroller = pane.querySelector(".dist-scroll");
+    var target = scroller && scroller.querySelector('[data-jump="' + btn.dataset.r + '"]');
+    if (scroller && target) {
+      scroller.scrollTo({ top: target.offsetTop - scroller.offsetTop, behavior: "smooth" });
+    }
+  };
+</script>
+    </div>
+  </section>
+
+  <aside class="map-aside">
+    <div class="japan-map-wrap">
+      
+<svg id="japan-svg" viewBox="0 0 1207 864" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" role="img" aria-label="日本地方マップ">
+  <image href="/rss-dashboard/static/img/japan-map.png" x="0" y="0" width="1207" height="864" />
+  <g class="region-shapes">
+    <g data-region="北海道" data-cx="821" data-cy="171">
+      <polygon points="719,266 719,276 726,277 727,266" />
+      <polygon points="753,254 753,263 760,264 761,254" />
+      <polygon points="741,254 741,263 749,264 750,254" />
+      <polygon points="730,254 730,263 738,264 739,254" />
+      <polygon points="719,254 719,263 727,264 727,254" />
+      <polygon points="843,241 842,250 850,251 851,242" />
+      <polygon points="730,241 730,251 739,251 739,242" />
+      <polygon points="719,241 719,251 727,251 727,241" />
+      <polygon points="842,228 842,238 851,238 851,228" />
+      <polygon points="831,228 831,238 839,238 839,228" />
+      <polygon points="820,228 820,238 828,238 828,228" />
+      <polygon points="719,228 719,238 727,238 727,228" />
+      <polygon points="708,228 708,238 716,238 716,228" />
+      <polygon points="708,216 708,225 716,225 716,216" />
+      <polygon points="854,215 853,225 861,225 861,215" />
+      <polygon points="842,215 842,225 851,225 851,216" />
+      <polygon points="832,215 831,225 839,226 839,215" />
+      <polygon points="820,215 820,225 828,225 828,215" />
+      <polygon points="809,215 809,225 817,225 817,215" />
+      <polygon points="798,215 797,224 806,225 806,216" />
+      <polygon points="764,215 764,225 772,225 772,215" />
+      <polygon points="753,215 753,225 761,225 761,215" />
+      <polygon points="720,215 719,225 727,225 727,215" />
+      <polygon points="865,203 865,213 872,213 873,203" />
+      <polygon points="853,203 853,213 861,213 862,203" />
+      <polygon points="842,203 842,213 850,213 851,203" />
+      <polygon points="831,203 831,213 839,213 839,203" />
+      <polygon points="820,203 820,213 828,213 828,203" />
+      <polygon points="809,203 809,213 817,213 817,203" />
+      <polygon points="797,203 797,212 806,213 806,203" />
+      <polygon points="786,203 786,213 795,213 795,203" />
+      <polygon points="775,203 775,213 783,213 784,203" />
+      <polygon points="764,203 764,213 772,213 772,203" />
+      <polygon points="753,203 753,213 761,213 761,203" />
+      <polygon points="741,203 741,212 749,213 750,203" />
+      <polygon points="730,203 730,213 738,213 739,203" />
+      <polygon points="719,203 719,213 727,213 727,203" />
+      <polygon points="887,190 887,200 895,200 895,190" />
+      <polygon points="876,190 876,200 884,200 884,190" />
+      <polygon points="864,190 865,200 873,200 873,190" />
+      <polygon points="853,190 853,199 861,200 862,190" />
+      <polygon points="842,190 842,200 851,200 851,190" />
+      <polygon points="831,190 831,200 839,200 839,190" />
+      <polygon points="820,190 820,200 828,200 828,190" />
+      <polygon points="808,190 809,200 817,200 817,190" />
+      <polygon points="797,190 797,199 805,200 806,190" />
+      <polygon points="786,190 786,200 795,200 795,190" />
+      <polygon points="775,190 775,200 783,200 783,190" />
+      <polygon points="764,190 764,200 772,200 772,190" />
+      <polygon points="753,190 753,200 761,200 761,190" />
+      <polygon points="741,190 741,199 749,200 750,190" />
+      <polygon points="730,190 730,200 739,200 739,190" />
+      <polygon points="933,177 932,187 940,187 940,178" />
+      <polygon points="921,177 921,187 929,187 929,177" />
+      <polygon points="910,177 909,187 918,187 918,178" />
+      <polygon points="898,177 898,187 907,187 907,178" />
+      <polygon points="887,177 887,187 895,187 895,177" />
+      <polygon points="876,177 876,187 884,187 884,177" />
+      <polygon points="865,177 864,187 873,187 873,177" />
+      <polygon points="854,177 853,187 862,187 862,178" />
+      <polygon points="842,177 842,187 851,187 851,177" />
+      <polygon points="832,177 831,187 839,187 839,177" />
+      <polygon points="820,177 820,187 828,187 828,177" />
+      <polygon points="809,177 809,187 817,187 817,177" />
+      <polygon points="798,177 797,187 806,187 806,178" />
+      <polygon points="786,177 786,187 795,187 795,177" />
+      <polygon points="775,177 775,187 783,187 783,177" />
+      <polygon points="741,178 741,187 750,187 750,178" />
+      <polygon points="731,177 730,187 739,187 739,178" />
+      <polygon points="921,164 921,174 929,174 929,164" />
+      <polygon points="910,164 909,174 918,175 918,164" />
+      <polygon points="898,164 898,175 907,174 907,165" />
+      <polygon points="887,164 887,175 895,175 895,164" />
+      <polygon points="876,164 876,175 884,175 884,164" />
+      <polygon points="865,164 865,175 873,175 873,164" />
+      <polygon points="853,164 853,174 861,175 862,164" />
+      <polygon points="842,164 842,174 851,174 851,165" />
+      <polygon points="831,164 831,175 839,175 839,164" />
+      <polygon points="820,164 820,175 828,175 828,164" />
+      <polygon points="809,164 809,175 817,175 817,164" />
+      <polygon points="797,164 797,174 805,175 806,164" />
+      <polygon points="786,164 786,174 795,174 795,164" />
+      <polygon points="775,164 775,175 783,175 783,164" />
+      <polygon points="921,152 921,161 928,162 929,152" />
+      <polygon points="909,152 909,161 917,162 918,152" />
+      <polygon points="898,152 898,162 906,162 907,152" />
+      <polygon points="887,152 887,161 895,162 896,152" />
+      <polygon points="876,152 876,162 884,162 884,152" />
+      <polygon points="864,152 865,162 873,162 873,152" />
+      <polygon points="853,152 853,161 861,162 862,152" />
+      <polygon points="842,152 842,162 850,162 851,152" />
+      <polygon points="831,152 831,161 839,162 839,152" />
+      <polygon points="820,152 820,162 828,162 828,152" />
+      <polygon points="808,152 809,162 817,162 817,152" />
+      <polygon points="797,152 797,161 805,162 806,152" />
+      <polygon points="786,152 786,162 794,162 795,152" />
+      <polygon points="775,152 775,161 783,162 783,152" />
+      <polygon points="910,139 909,149 918,149 918,139" />
+      <polygon points="898,139 898,149 907,149 907,139" />
+      <polygon points="887,139 887,149 895,149 895,139" />
+      <polygon points="876,139 876,149 884,149 884,139" />
+      <polygon points="864,139 865,149 873,149 873,139" />
+      <polygon points="853,139 853,149 862,149 862,139" />
+      <polygon points="842,139 842,149 851,149 851,139" />
+      <polygon points="831,139 831,149 839,149 839,139" />
+      <polygon points="820,139 820,149 828,149 828,139" />
+      <polygon points="808,139 809,149 817,149 817,139" />
+      <polygon points="797,139 797,149 806,149 806,139" />
+      <polygon points="787,139 786,149 795,149 795,139" />
+      <polygon points="921,126 921,136 929,136 929,127" />
+      <polygon points="865,126 865,136 873,136 873,126" />
+      <polygon points="854,126 853,136 861,136 862,127" />
+      <polygon points="842,126 842,136 851,136 850,126" />
+      <polygon points="831,126 831,136 839,136 839,126" />
+      <polygon points="820,126 820,136 828,136 828,126" />
+      <polygon points="809,126 809,136 817,136 817,126" />
+      <polygon points="797,126 797,135 806,136 806,126" />
+      <polygon points="786,126 786,135 795,136 795,126" />
+      <polygon points="842,114 842,123 850,123 851,115" />
+      <polygon points="831,114 831,123 839,123 839,114" />
+      <polygon points="820,113 820,123 828,123 828,114" />
+      <polygon points="809,113 809,123 817,123 817,113" />
+      <polygon points="798,113 797,123 806,123 806,114" />
+      <polygon points="787,113 786,123 795,123 795,114" />
+      <polygon points="831,101 831,111 839,111 839,101" />
+      <polygon points="820,101 820,111 828,111 828,101" />
+      <polygon points="809,101 809,111 817,111 817,101" />
+      <polygon points="797,101 797,111 806,111 806,101" />
+      <polygon points="786,101 786,110 795,111 795,101" />
+      <polygon points="820,88 820,98 828,98 828,88" />
+      <polygon points="808,88 809,98 817,98 817,88" />
+      <polygon points="797,88 797,97 805,98 806,88" />
+      <polygon points="786,88 786,97 795,98 795,88" />
+      <polygon points="809,75 809,85 817,85 817,76" />
+      <polygon points="798,75 797,85 806,85 806,76" />
+      <polygon points="787,75 786,85 795,85 795,75" />
+      <polygon points="798,62 797,72 806,72 806,63" />
+      <polygon points="786,62 786,73 795,72 795,63" />
+      <polygon points="776,62 775,72 783,72 783,62" />
+      <polygon points="787,50 786,59 794,60 794,50" />
+    </g>
+    <g data-region="東北" data-cx="743" data-cy="407">
+      <polygon points="741,509 741,518 750,518 750,509" />
+      <polygon points="730,509 730,518 739,518 739,509" />
+      <polygon points="719,509 719,518 727,518 727,509" />
+      <polygon points="697,509 697,518 705,518 705,509" />
+      <polygon points="685,509 686,518 694,518 694,509" />
+      <polygon points="753,496 753,506 761,506 761,496" />
+      <polygon points="741,496 741,506 750,506 750,496" />
+      <polygon points="730,496 730,506 739,506 739,496" />
+      <polygon points="719,496 719,506 727,506 727,496" />
+      <polygon points="708,496 708,506 716,506 716,496" />
+      <polygon points="697,496 697,506 705,506 705,496" />
+      <polygon points="686,496 686,506 694,506 694,496" />
+      <polygon points="753,483 753,493 761,493 761,483" />
+      <polygon points="741,483 741,493 750,493 750,483" />
+      <polygon points="730,483 730,493 739,493 739,483" />
+      <polygon points="719,483 719,493 727,493 727,483" />
+      <polygon points="708,483 708,493 716,493 716,483" />
+      <polygon points="697,483 697,493 705,493 705,483" />
+      <polygon points="742,470 741,480 750,480 750,470" />
+      <polygon points="730,470 730,480 739,480 739,471" />
+      <polygon points="719,470 719,480 727,480 727,470" />
+      <polygon points="708,470 708,480 716,480 716,470" />
+      <polygon points="741,458 741,467 750,468 750,458" />
+      <polygon points="730,458 730,468 738,468 739,458" />
+      <polygon points="719,458 719,468 727,468 727,458" />
+      <polygon points="708,458 708,468 716,468 716,458" />
+      <polygon points="753,445 753,455 761,455 761,445" />
+      <polygon points="741,445 741,455 750,455 750,445" />
+      <polygon points="730,445 730,455 739,455 739,445" />
+      <polygon points="719,445 719,455 727,455 727,445" />
+      <polygon points="708,445 708,455 716,455 716,445" />
+      <polygon points="764,432 764,442 772,442 772,432" />
+      <polygon points="753,432 753,442 761,442 761,432" />
+      <polygon points="742,432 741,442 750,442 750,432" />
+      <polygon points="730,432 730,442 739,442 739,432" />
+      <polygon points="719,432 719,442 727,442 727,432" />
+      <polygon points="708,432 708,442 716,442 716,432" />
+      <polygon points="697,432 697,442 705,442 705,432" />
+      <polygon points="741,420 741,429 749,430 750,420" />
+      <polygon points="730,420 730,429 738,430 739,420" />
+      <polygon points="719,420 719,430 727,430 727,420" />
+      <polygon points="708,420 708,430 716,430 716,420" />
+      <polygon points="764,419 764,430 772,430 772,419" />
+      <polygon points="753,419 753,430 761,430 761,419" />
+      <polygon points="775,407 775,417 784,417 784,407" />
+      <polygon points="764,407 764,417 772,417 772,407" />
+      <polygon points="753,407 753,417 761,417 761,407" />
+      <polygon points="741,407 741,417 750,417 750,407" />
+      <polygon points="730,407 730,417 739,417 739,407" />
+      <polygon points="719,407 719,417 727,417 727,407" />
+      <polygon points="708,407 708,417 716,417 716,407" />
+      <polygon points="786,394 786,404 795,404 795,394" />
+      <polygon points="775,394 775,404 784,404 784,394" />
+      <polygon points="764,394 764,404 772,404 772,394" />
+      <polygon points="753,394 753,404 761,404 761,394" />
+      <polygon points="741,394 741,404 750,404 750,394" />
+      <polygon points="730,394 730,404 738,404 739,394" />
+      <polygon points="719,394 719,404 727,404 727,394" />
+      <polygon points="787,381 786,391 795,391 795,382" />
+      <polygon points="775,381 775,391 784,391 784,382" />
+      <polygon points="764,381 764,391 772,391 772,381" />
+      <polygon points="753,381 753,391 761,391 761,381" />
+      <polygon points="742,381 741,391 750,391 750,382" />
+      <polygon points="730,381 730,391 739,391 739,382" />
+      <polygon points="719,381 719,391 727,391 727,382" />
+      <polygon points="786,369 786,378 795,379 795,369" />
+      <polygon points="775,369 775,379 783,379 784,369" />
+      <polygon points="764,369 764,379 772,379 772,369" />
+      <polygon points="753,369 753,379 761,379 761,369" />
+      <polygon points="741,369 741,378 750,379 750,369" />
+      <polygon points="730,369 730,379 739,379 739,369" />
+      <polygon points="719,369 719,379 727,379 727,369" />
+      <polygon points="786,356 786,366 795,366 795,356" />
+      <polygon points="775,356 775,366 784,366 784,356" />
+      <polygon points="764,356 764,366 772,366 772,356" />
+      <polygon points="753,356 753,366 761,366 761,356" />
+      <polygon points="741,356 741,366 750,366 750,356" />
+      <polygon points="730,356 730,366 739,366 739,356" />
+      <polygon points="719,356 719,366 727,366 727,356" />
+      <polygon points="708,356 708,366 716,366 716,356" />
+      <polygon points="775,343 775,353 784,353 784,343" />
+      <polygon points="764,343 764,353 772,353 772,343" />
+      <polygon points="753,343 753,353 761,353 761,343" />
+      <polygon points="741,343 741,353 750,353 750,343" />
+      <polygon points="730,343 730,353 739,353 739,343" />
+      <polygon points="719,343 719,353 727,353 727,343" />
+      <polygon points="775,330 775,340 784,340 784,331" />
+      <polygon points="764,330 764,340 772,340 772,330" />
+      <polygon points="753,330 753,340 761,340 761,330" />
+      <polygon points="742,330 741,340 750,340 750,330" />
+      <polygon points="730,330 730,340 738,340 739,330" />
+      <polygon points="719,330 719,340 727,340 727,330" />
+      <polygon points="708,330 708,340 716,340 716,330" />
+      <polygon points="764,318 764,328 772,328 772,318" />
+      <polygon points="753,318 753,328 761,328 761,318" />
+      <polygon points="741,318 741,327 749,328 750,318" />
+      <polygon points="730,318 730,327 738,328 739,318" />
+      <polygon points="719,318 719,328 727,328 727,318" />
+      <polygon points="764,305 764,315 772,315 772,305" />
+      <polygon points="753,305 753,315 761,315 761,305" />
+      <polygon points="730,305 730,315 739,315 739,305" />
+      <polygon points="764,292 764,302 772,302 772,292" />
+      <polygon points="730,292 730,302 739,302 739,292" />
+      <polygon points="761,279 753,280 753,289 761,289" />
+    </g>
+    <g data-region="関東" data-cx="703" data-cy="559">
+      <polygon points="708,508 706,521 674,520 673,531 662,534 651,533 650,544 651,546 661,547 661,570 671,571 674,584 684,585 684,595 674,596 674,609 694,609 694,597 706,596 707,621 717,621 717,609 728,609 728,584 751,583 751,572 739,571 739,533 751,532 751,521 718,521 717,509" />
+    </g>
+    <g data-region="中部" data-cx="627" data-cy="560">
+      <polygon points="674,623 674,634 682,634 683,623" />
+      <polygon points="663,623 663,634 671,634 672,623" />
+      <polygon points="652,623 652,634 660,634 660,623" />
+      <polygon points="640,623 640,634 649,634 649,623" />
+      <polygon points="629,623 629,634 638,634 638,623" />
+      <polygon points="618,623 618,634 627,634 627,623" />
+      <polygon points="607,623 607,634 615,634 615,623" />
+      <polygon points="596,623 596,634 604,634 604,623" />
+      <polygon points="584,623 584,634 593,634 593,623" />
+      <polygon points="641,610 640,621 649,621 649,610" />
+      <polygon points="629,610 629,621 638,621 638,611" />
+      <polygon points="618,610 618,621 627,621 627,611" />
+      <polygon points="607,610 607,621 616,621 616,611" />
+      <polygon points="596,610 596,621 604,621 604,610" />
+      <polygon points="585,610 584,621 593,621 593,610" />
+      <polygon points="663,598 663,608 672,608 672,598" />
+      <polygon points="651,598 651,608 660,608 660,598" />
+      <polygon points="640,598 640,608 649,608 649,598" />
+      <polygon points="629,598 629,608 638,608 638,598" />
+      <polygon points="618,598 618,608 627,608 627,598" />
+      <polygon points="607,598 607,608 615,608 616,598" />
+      <polygon points="596,598 595,608 604,608 604,598" />
+      <polygon points="584,598 584,608 593,608 593,598" />
+      <polygon points="573,598 573,608 582,608 582,598" />
+      <polygon points="674,585 674,595 683,595 683,585" />
+      <polygon points="663,585 663,595 672,595 672,585" />
+      <polygon points="651,585 651,595 660,595 660,585" />
+      <polygon points="640,585 640,595 649,595 649,585" />
+      <polygon points="629,585 629,595 638,595 638,585" />
+      <polygon points="618,585 618,595 627,595 627,585" />
+      <polygon points="607,585 607,595 615,595 615,585" />
+      <polygon points="596,585 596,595 604,595 604,585" />
+      <polygon points="584,585 584,595 593,595 593,585" />
+      <polygon points="573,585 573,595 582,595 582,585" />
+      <polygon points="562,585 562,595 571,595 571,585" />
+      <polygon points="551,585 551,595 560,595 560,585" />
+      <polygon points="540,585 540,595 548,595 548,585" />
+      <polygon points="663,572 663,583 671,583 672,573" />
+      <polygon points="652,572 651,582 660,583 660,572" />
+      <polygon points="640,572 640,582 649,583 649,572" />
+      <polygon points="629,572 629,583 638,583 638,572" />
+      <polygon points="618,572 618,583 626,583 627,572" />
+      <polygon points="607,572 607,583 615,583 615,572" />
+      <polygon points="596,572 596,583 604,583 604,572" />
+      <polygon points="584,572 584,582 593,583 593,572" />
+      <polygon points="573,572 573,582 582,583 582,572" />
+      <polygon points="562,572 562,583 571,583 571,572" />
+      <polygon points="551,572 551,583 559,583 559,572" />
+      <polygon points="640,560 640,570 649,570 649,560" />
+      <polygon points="629,560 629,570 638,570 638,560" />
+      <polygon points="562,560 562,570 571,570 571,560" />
+      <polygon points="660,559 651,560 652,570 660,570" />
+      <polygon points="618,559 618,570 627,570 627,560" />
+      <polygon points="607,559 607,570 615,570 615,559" />
+      <polygon points="604,559 596,560 596,570 604,570" />
+      <polygon points="585,559 584,570 593,570 593,559" />
+      <polygon points="574,559 573,570 582,570 582,560" />
+      <polygon points="551,559 551,570 559,570 560,560" />
+      <polygon points="651,547 651,557 660,557 660,547" />
+      <polygon points="640,547 640,557 649,557 649,547" />
+      <polygon points="629,547 629,557 638,557 638,547" />
+      <polygon points="618,547 618,557 627,557 627,547" />
+      <polygon points="607,547 607,557 616,557 616,547" />
+      <polygon points="596,547 596,557 604,557 604,547" />
+      <polygon points="584,547 584,557 593,557 593,547" />
+      <polygon points="573,547 573,557 582,557 582,547" />
+      <polygon points="562,547 562,557 571,557 571,547" />
+      <polygon points="640,534 640,544 649,544 649,534" />
+      <polygon points="629,534 629,544 638,544 638,534" />
+      <polygon points="618,534 618,544 627,544 627,534" />
+      <polygon points="607,534 607,544 615,544 615,534" />
+      <polygon points="596,534 596,544 604,544 604,534" />
+      <polygon points="584,534 584,544 593,544 593,534" />
+      <polygon points="573,534 573,544 582,544 582,534" />
+      <polygon points="663,521 663,532 672,531 672,522" />
+      <polygon points="652,521 651,531 660,532 660,521" />
+      <polygon points="640,521 640,531 649,532 649,521" />
+      <polygon points="629,521 629,532 638,532 638,521" />
+      <polygon points="618,521 618,532 626,532 627,521" />
+      <polygon points="607,521 607,532 615,532 615,521" />
+      <polygon points="584,521 584,531 593,532 593,521" />
+      <polygon points="674,508 674,519 683,519 683,509" />
+      <polygon points="663,508 663,519 672,519 672,509" />
+      <polygon points="652,508 652,519 660,519 660,508" />
+      <polygon points="640,508 640,519 649,519 649,508" />
+      <polygon points="629,508 629,519 638,519 638,508" />
+      <polygon points="585,508 584,519 593,519 593,508" />
+      <polygon points="674,496 674,506 683,506 683,496" />
+      <polygon points="663,496 663,506 672,506 672,496" />
+      <polygon points="652,496 651,506 660,506 660,496" />
+      <polygon points="595,496 595,506 604,506 604,496" />
+      <polygon points="685,483 685,493 694,493 694,483" />
+      <polygon points="674,483 674,494 683,493 683,483" />
+      <polygon points="663,483 663,494 672,493 672,484" />
+      <polygon points="696,470 696,480 705,481 705,470" />
+      <polygon points="685,470 685,481 694,481 694,470" />
+      <polygon points="674,470 674,481 683,481 683,470" />
+      <polygon points="641,470 640,480 649,481 649,470" />
+      <polygon points="697,457 696,468 705,468 705,457" />
+      <polygon points="686,457 685,468 694,468 694,457" />
+      <polygon points="652,457 652,468 660,468 660,457" />
+      <polygon points="696,445 696,455 705,455 705,445" />
+    </g>
+    <g data-region="近畿" data-cx="493" data-cy="657">
+      <polygon points="347,674 346,685 337,684 336,674 335,685 315,686 313,698 295,698 292,700 293,723 313,723 305,723 303,721 304,711 313,711 314,720 315,710 336,712 336,722 326,722 326,725 336,725 336,735 326,735 326,737 336,738 336,748 326,748 326,750 336,750 336,760 316,762 314,764 315,799 325,799 326,802 327,800 336,801 336,811 326,812 346,812 347,801 349,799 358,799 359,788 369,786 361,787 359,785 360,775 369,776 369,779 369,774 359,773 359,763 369,763 369,758 368,761 359,760 359,751 368,750 369,754 370,749 379,749 381,747 381,687 348,686" />
+      <polygon points="483,584 482,594 494,598 494,608 492,610 483,610 483,634 505,636 505,646 494,648 494,659 516,661 516,685 527,687 528,698 549,698 550,674 561,671 562,660 594,659 594,648 584,647 583,636 572,634 572,623 582,622 583,616 582,610 573,610 571,608 570,597 517,597 515,584" />
+    </g>
+    <g data-region="中国" data-cx="622" data-cy="452">
+      <polygon points="493,674 482,672 481,660 461,660 459,673 416,673 415,685 404,686 404,698 415,699 416,711 437,711 438,698 449,699 450,711 470,711 472,698 493,698" />
+      <polygon points="493,598 438,597 437,585 427,584 427,596 415,598 414,610 404,610 404,621 393,623 392,635 371,635 369,648 337,648 337,659 347,660 348,672 369,673 370,661 381,660 382,672 391,673 393,660 437,659 438,647 470,647 470,635 482,634 482,610 493,608" />
+      <polygon points="595,495 605,496 605,506 595,507 594,519 585,520 594,521 594,532 584,532 594,534 594,544 584,545 583,547 582,545 573,545 583,547 583,557 573,558 572,549 571,558 562,558 561,555 559,571 550,570 550,559 551,584 540,584 539,594 540,584 549,585 549,595 551,584 561,585 561,595 561,585 571,584 573,597 582,597 572,595 572,585 582,584 583,594 583,585 593,584 594,595 584,597 594,598 594,608 583,608 583,599 584,610 594,610 594,621 584,622 594,623 594,634 596,622 605,623 605,634 607,622 616,623 616,634 617,623 627,622 628,634 628,623 638,622 628,621 629,609 637,609 639,611 639,620 639,611 641,609 650,610 650,621 640,622 650,623 651,634 650,610 671,609 662,608 662,598 672,597 673,585 672,583 663,584 662,572 650,569 650,560 660,558 650,557 651,548 649,545 639,544 639,535 638,545 628,544 628,534 638,533 627,533 628,522 628,531 626,533 617,532 617,521 615,533 606,532 606,521 606,534 593,533 594,508 605,506 605,496" />
+      <polygon points="773,291 755,291 763,292 763,303 752,304 762,305 762,315 751,315 750,329 740,328 739,291 729,292 729,328 719,329 718,317 718,328 707,329 707,341 708,329 716,329 718,331 718,354 707,355 707,367 718,368 718,417 708,418 707,406 707,419 716,418 718,420 718,429 716,431 708,431 707,421 706,431 696,431 706,432 706,442 696,443 706,445 706,455 696,456 695,467 695,458 697,456 706,457 706,468 696,469 706,470 706,481 697,482 695,480 695,471 695,481 685,482 695,483 695,493 685,494 684,484 684,493 673,496 673,483 683,482 672,483 673,493 664,495 662,494 662,483 662,494 651,495 651,505 651,496 660,495 661,506 650,508 649,520 640,520 650,521 650,532 641,533 639,531 639,523 640,533 651,532 650,522 652,520 661,521 662,532 662,521 672,521 674,507 682,507 684,509 684,519 684,509 686,507 695,508 695,519 695,509 697,507 706,508 706,519 706,509 708,507 716,507 718,509 718,519 718,508 727,507 730,520 730,507 740,508 741,520 751,519 752,507 762,507 762,482 751,481 751,457 762,455 752,456 751,445 761,444 762,450 763,432 773,431 763,430 764,418 773,418 774,428 774,419 785,417 785,406 796,405 796,355 785,354 784,329 763,328 763,317 773,317 762,314 764,303 773,304 763,302 763,292" />
+      <polygon points="930,126 920,126 919,138 875,138 873,125 842,124 841,114 851,113 840,112 840,100 829,99 829,87 818,86 818,75 807,73 807,62 807,72 797,73 795,49 786,49 784,62 786,86 785,135 785,126 795,125 796,136 786,137 783,163 774,162 774,151 773,189 752,189 750,176 730,176 729,201 718,202 716,226 707,225 707,215 715,214 707,215 707,239 718,240 718,277 719,265 728,266 728,277 729,265 762,265 762,253 741,253 740,250 739,252 730,252 729,241 739,240 718,238 718,228 728,227 718,225 719,214 728,215 728,224 729,214 751,214 752,226 753,214 762,215 762,226 764,214 773,215 773,226 774,214 795,214 796,225 796,215 806,214 807,226 808,215 817,214 819,239 840,239 841,251 851,252 852,215 861,214 863,216 862,226 855,226 863,225 864,214 874,213 875,201 896,201 898,176 906,176 908,178 907,188 917,188 908,187 909,176 919,177 919,188 941,188 941,177 930,175 929,150 922,151 930,151 930,162 920,162 919,138 930,137" />
+    </g>
+    <g data-region="四国" data-cx="459" data-cy="681">
+      <polygon points="461,700 461,710 469,710 470,700" />
+      <polygon points="450,700 450,710 458,710 458,700" />
+      <polygon points="416,700 416,710 425,710 425,700" />
+      <polygon points="436,699 427,700 428,710 436,710" />
+      <polygon points="483,687 483,697 492,697 492,687" />
+      <polygon points="472,687 472,697 481,697 481,687" />
+      <polygon points="461,687 461,697 470,697 470,687" />
+      <polygon points="450,687 450,697 458,697 458,687" />
+      <polygon points="439,687 438,697 447,697 447,687" />
+      <polygon points="427,687 427,697 436,697 436,687" />
+      <polygon points="416,687 416,697 425,697 425,687" />
+      <polygon points="405,687 405,697 414,697 414,687" />
+      <polygon points="483,674 483,684 492,684 492,674" />
+      <polygon points="472,674 472,684 481,684 481,674" />
+      <polygon points="461,674 461,684 470,684 470,674" />
+      <polygon points="450,674 450,684 458,684 458,674" />
+      <polygon points="439,674 439,684 447,684 447,674" />
+      <polygon points="427,674 427,684 436,684 436,674" />
+      <polygon points="416,674 416,684 425,684 425,674" />
+      <polygon points="472,662 472,671 481,671 481,661" />
+      <polygon points="461,661 461,671 470,671 470,662" />
+    </g>
+    <g data-region="九州・沖縄" data-cx="343" data-cy="736">
+      <polygon points="338,801 338,811 346,811 346,801" />
+      <polygon points="327,801 326,811 335,811 335,801" />
+      <polygon points="349,788 349,798 357,798 357,788" />
+      <polygon points="338,788 338,798 346,798 346,789" />
+      <polygon points="316,788 316,798 324,798 324,789" />
+      <polygon points="360,776 360,785 368,785 368,776" />
+      <polygon points="349,776 349,786 357,786 357,776" />
+      <polygon points="338,776 338,786 346,786 346,776" />
+      <polygon points="326,776 326,785 335,786 335,776" />
+      <polygon points="316,776 315,785 323,786 324,776" />
+      <polygon points="360,763 360,773 369,773 368,763" />
+      <polygon points="349,763 349,773 357,773 357,763" />
+      <polygon points="338,763 338,773 346,773 346,763" />
+      <polygon points="326,763 326,773 335,773 335,763" />
+      <polygon points="316,763 315,772 323,773 323,763" />
+      <polygon points="360,751 360,760 368,760 368,751" />
+      <polygon points="349,750 349,760 357,760 357,750" />
+      <polygon points="338,750 338,761 346,760 346,751" />
+      <polygon points="326,751 326,760 335,760 335,750" />
+      <polygon points="371,738 371,747 379,748 380,738" />
+      <polygon points="360,738 360,748 368,748 369,738" />
+      <polygon points="349,738 349,748 357,748 357,738" />
+      <polygon points="338,738 338,748 346,748 346,738" />
+      <polygon points="326,738 327,748 335,748 335,738" />
+      <polygon points="371,725 371,735 380,735 380,725" />
+      <polygon points="360,725 360,735 369,735 369,725" />
+      <polygon points="349,725 349,735 357,735 357,725" />
+      <polygon points="338,725 338,735 346,735 346,725" />
+      <polygon points="327,725 326,734 335,735 335,725" />
+      <polygon points="372,712 371,722 380,722 380,712" />
+      <polygon points="360,712 360,722 369,722 369,712" />
+      <polygon points="349,712 349,722 357,722 357,712" />
+      <polygon points="338,712 338,722 346,722 346,712" />
+      <polygon points="326,712 327,722 335,722 335,712" />
+      <polygon points="304,712 304,721 313,722 313,712" />
+      <polygon points="293,712 293,722 301,722 301,712" />
+      <polygon points="371,700 371,709 380,709 380,700" />
+      <polygon points="360,700 360,709 368,709 369,700" />
+      <polygon points="349,700 349,709 357,709 357,700" />
+      <polygon points="338,700 338,710 346,709 346,700" />
+      <polygon points="326,700 326,709 335,709 335,700" />
+      <polygon points="315,700 315,709 324,709 324,700" />
+      <polygon points="304,700 304,709 313,709 313,700" />
+      <polygon points="293,700 293,709 301,709 301,700" />
+      <polygon points="371,687 371,697 380,697 380,687" />
+      <polygon points="360,687 360,697 368,697 368,687" />
+      <polygon points="349,687 349,697 357,697 357,687" />
+      <polygon points="338,687 338,697 346,697 346,687" />
+      <polygon points="326,687 326,697 335,697 335,687" />
+      <polygon points="316,687 315,697 324,697 323,687" />
+      <polygon points="338,674 338,684 346,684 346,674" />
+      <polygon points="327,674 326,684 335,684 335,674" />
+    </g>
+  </g>
+</svg>
+      
+      <svg id="leader-layer" viewBox="0 0 1207 864" preserveAspectRatio="none" aria-hidden="true"></svg>
+      
+      <div id="bubble-layer"></div>
+    </div>
+    <div class="map-legend">
+      <span class="legend-label">色＝地方</span>
+      <span class="legend-scale"><i></i><i></i><i></i><i></i><i></i></span>
+      <span class="legend-ends"><span>件数 少</span><span>多</span></span>
+      <span class="legend-hint">地方をクリックで左を絞り込み</span>
+    </div>
+    
+    <div id="overflow-box" class="overflow-box"></div>
+  </aside>
+</div>
+
+<script src="/rss-dashboard/static/js/newbuild-map.js?v=1796270651"></script>
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

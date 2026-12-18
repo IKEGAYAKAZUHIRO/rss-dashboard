@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-19 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">さくらんぼテレビ</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/sakuranbo/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/23412bd97bd2dbad0e31a1af2826ab9266245858?source=rss" target="_blank" rel="noopener">北海道の女性に一方的に恋愛感情・面会要求…ストーカー行為疑いで天童の男を逮捕・送検　山形(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 23:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d3a2242dfc9226c79d8926dd45030432d61f24b4?source=rss" target="_blank" rel="noopener">【地震】山形県内で震度3 北海道東方沖を震源とする最大震度5強の地震が発生(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 22:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/901ab970503ea9b8c3ff0cb446e5bd119e308f0b?source=rss" target="_blank" rel="noopener">【エンドトーク】「雪の週末、ピークは土曜午後～日曜朝」週末のポイント＆きょうの1枚　山形(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 19:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3964dca6412caa2bb35777a783b858818735f4cb?source=rss" target="_blank" rel="noopener">【天気／山形】週末は冬将軍到来・平地でも雪の可能性　中村友祐気象予報士の予報(2)(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 19:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f749085046b5f81b1143ced37437a6763428ac82?source=rss" target="_blank" rel="noopener">【天気／山形】18日内陸でも強風・庄内では少なくとも10件以上の被害　中村友祐気象予報士の予報(1)(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 19:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0446740f5d3a1ff096d14a796fd312051b80007d?source=rss" target="_blank" rel="noopener">《あのニュースの今2026》「レベル4が出たら避難」　激甚化する気象災害に“新たな対策”　山形(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b9a4b33844dabf032093a223e26a06dab0a61cfe?source=rss" target="_blank" rel="noopener">湿度50～60％キープ　ライフスタイルに合った加湿器選び乾燥・インフルエンザ対策　山形(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/680a0eeb0d241321ac2280bf3203f03a63e88a9e?source=rss" target="_blank" rel="noopener">98歳の名物おばあちゃん　2～3センチの繭つなぎ合わせ繭玉細工の干支“未”制作　山形・遊佐町(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:49</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4b0b2fb13782b5643927e7b73968effe7218ff26?source=rss" target="_blank" rel="noopener">【山形市長選挙】現職・佐藤孝弘市長が4期目を目指し出馬表明　2027年9月任期満了(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:47</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5ffec97d59f195fb482823d7804161f549a1ee9d?source=rss" target="_blank" rel="noopener">迷うほどうまいもの勢ぞろい！　全国から海産物・スイーツetc…ビッグウイングで20日（日）まで　山形(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c5459abb3f2b9318a20457a1917f00fde62a60b6?source=rss" target="_blank" rel="noopener">【天気／山形】18日広い範囲で断続的に雨・雷伴う所も　19日午後雪が降る所も(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/319e6efd6140cf17d62a851fafc2570eab252732?source=rss" target="_blank" rel="noopener">全国のうまいものズラリ！　全国うまいものフェスティバル2026（SAYフェス）　山形ビッグウイング(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 11:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/214af5585280da5fd9406784b4a68e4db9f540c8?source=rss" target="_blank" rel="noopener">庄内で住宅の屋根・外壁など飛ばされる被害…昼すぎまで暴風・高波に警戒　山形(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 11:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9deb6fc1ee6a119e24412bd20f12141071b39c02?source=rss" target="_blank" rel="noopener">【エンドトーク】「強まる雨に注意、庄内は暴風」18日のポイント＆きょうの1枚　山形(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 19:27</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/380db0ba2e7af942551d414064a18167954c4f86?source=rss" target="_blank" rel="noopener">《あのニュースの今2026》物価高に快挙・イガイな展開も　話題集めたさまざまな出来事　山形(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 19:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9e0771891bffc111448a6b6147a69b2ded695189?source=rss" target="_blank" rel="noopener">【ガソリン／山形】レギュラー180.8円（前週比+1.6円）9カ月ぶり180円超　灯油過去2番目高値(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 19:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/09e30401f93bc1c93fc26c182a4aede0f0201d7d?source=rss" target="_blank" rel="noopener">【天気／山形】18日横殴りの雨の所も・雨具手放せない1日に　中村友祐気象予報士の予報(2)(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 19:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/11cbd0fe216f6105f9f0a25383652ebbad972bb7?source=rss" target="_blank" rel="noopener">【天気／山形】「暴風警報」のほかに存在する警報は？＆天気ふりかえり　中村友祐気象予報士の予報(1)(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 18:49</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b8571ec45e04230ec5b4c7d85cb2226125dca0e8?source=rss" target="_blank" rel="noopener">笹野一刀彫で干支“未（ひつじ）”の置物づくり最盛期　ならではの技法“ソリ”も　山形・米沢市(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 18:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/baffe5f1228c0655e918662295c8c8715383979d?source=rss" target="_blank" rel="noopener">「受験勉強を頑張って」　1年生から3年生へ「合格りんご」・総合学習で町の特産リンゴ栽培　山形・朝日町(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 18:44</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ec80b3d781201f478c2f16390740549267f5523a?source=rss" target="_blank" rel="noopener">鶴岡市全職員1200人「人件費削減」へ…財政悪化で市長・副市長・教育長の給与、管理職手当も減額　山形(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 18:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/07670c12b910ae5972798a48e1ca46d34c05e656?source=rss" target="_blank" rel="noopener">【天気／山形】17日各地で雨・日中より夜の気温高い　18日寒気の影響受け各地で雨・強まる所も(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 12:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a6f6df0ab1965ba2c638eb2e536d872434278157?source=rss" target="_blank" rel="noopener">村山市で住宅1棟全焼…家族4人逃げて無事　消防11台で消火・6時間半後に鎮火　山形・村山市たも山(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 11:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8fec777933f8421c420c256087e6fb52cff42777?source=rss" target="_blank" rel="noopener">金属加工工場で大型機械に右腕巻き込まれアルバイト従業員（69）死亡　山形・飯豊町(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 11:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/23b764866e150f3ad5aae31f50621e860c6cd338?source=rss" target="_blank" rel="noopener">【エンドトーク】「時間追うごとに雨・風強まる」17日のポイント　山形(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 19:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3609316013cd452cf4db918d311413d1ff905c44?source=rss" target="_blank" rel="noopener">《あのニュースの今2026》W杯・サッカー・バスケ・小林利徠斗選手　県民を熱くしたスポーツ　山形(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 19:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6836656c89225c2f54a0b659b023ca97b42c8043?source=rss" target="_blank" rel="noopener">【天気／山形】17日午後中心に断続的に雨・庄内は風強め荒れた天気に　中村友祐気象予報士の予報(2)(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 19:44</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ba70a871aa41bb7f1b4d5d32b5378f3b312117d8?source=rss" target="_blank" rel="noopener">【天気／山形】動物園のクマは冬眠するでしょうか？＆天気ふりかえり　中村友祐気象予報士の予報(1)(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 19:28</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ff5ffbf30c28dd60a24c075c0a913adb107c9c5f?source=rss" target="_blank" rel="noopener">「出張先のロンドンで荷物盗まれホテル代払えない」　SNS型ロマンス詐欺で65万円被害　山形(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 19:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ca370495e68479c234f7d12461e61ee2dc4c8c18?source=rss" target="_blank" rel="noopener">山形地方検察庁に東京出身・廣田能英検事正（57）着任　東京高検・刑事部長務める　山形(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 19:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3830cd59f3c4bbd2f995256f42fe09d6467d3d1f?source=rss" target="_blank" rel="noopener">3色のコンテナ3万5000個で「たべにおーいで紅王」　巨大絵文字でやまがた紅王PR　山形(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 19:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f93f9ccdf5377ff2abdc407f05b1e291d1fef88f?source=rss" target="_blank" rel="noopener">《速報》「煙が見える。火事だ」　村山市たも山の住宅全焼か・けが人なし　山形(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 19:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1aa0d2dec6562a86bd6b4661d79f428d762304c3?source=rss" target="_blank" rel="noopener">クマ捕獲上限を撤廃・人の安全最優先　県が2027年度から5年間の管理計画（素案）示す　山形・県議会(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 18:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e0cfc0eea9c6efd27c3727bc5a33a12d878b80b4?source=rss" target="_blank" rel="noopener">「殺すぞ」　刃物使い警察官を脅迫・職務妨害した疑いで男（24）現行犯逮捕　山形・東根市(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 18:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f56d2dfb5d6fb24b8b3f673cdfeea06b37c2054f?source=rss" target="_blank" rel="noopener">【インフルエンザ／山形】患者数996人（前週比-21人）・7週連続で注意報レベル(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 18:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e9ccafb1553fd07a7c15c39940867f36e7b45f07?source=rss" target="_blank" rel="noopener">年に一度、縁起物のウメ・ナンテンの競りで正月気分　需要減少で競り価格2割安　山形(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 18:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/082ee736e98df4f74c7f8637be764994ccf3e72c?source=rss" target="_blank" rel="noopener">長さ3メートルのササ竹使い「すす払い」　ホコリ・汚れ落とし新たな気持ちで新年迎える　鶴岡市・荘内神社(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 18:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/eab5ad3b16048e3814dcd9e05b501d16cca42b56?source=rss" target="_blank" rel="noopener">【天気／山形】16日全域で晴れ・この時期らしい気温　17日昼前から次第に雨・夕方以降は雷伴う所も(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 11:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e36ffd47f90e3fd39cb01fdb5b52f2e25c5e0725?source=rss" target="_blank" rel="noopener">縁起物飾って良い正月を　「めでたい」ウメ・「難を転ずる」ナンテンの年に一度の競り　山形(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 11:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0925d0553f801871325b766dfd9ca8e8bc7efab4?source=rss" target="_blank" rel="noopener">【エンドトーク】「今季一番の冷え込みか」16日のポイント＆きょうの1枚　山形(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 20:29</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6e8eb58e09e2aa53490a41252df667b2b2d1718d?source=rss" target="_blank" rel="noopener">【天気／山形】17～18日にかけまとまった雨・早朝は雪混じる所も　中村友祐気象予報士の予報(2)(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 20:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9102839056e431f9749a0cb99201b2e74484e7e4?source=rss" target="_blank" rel="noopener">【天気／山形】「朝：けさより寒い　昼：日差し有効に」16日のポイント　中村友祐気象予報士の予報(1)(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 20:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f820efa03f4ec36181280cd1fc4fa291ca7af9c1?source=rss" target="_blank" rel="noopener">県内唯一・天元台高原スキー場が営業再開　高温・雨による雪不足で営業休止も　山形・米沢市(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 19:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a54701a3ea3342f4fc25ab1cd3533ed71d94570f?source=rss" target="_blank" rel="noopener">官・民双方がイメージ図作成へ　新庄インターチェンジ付近道の駅検討会　山形・新庄市(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 19:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fa1531066e9ac5768d7684fc1cfe6dcf7a1cd1a7?source=rss" target="_blank" rel="noopener">《あのニュースの今2026》コメも果物も野菜も市場の影響大きく…県内農業の1年　山形(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 19:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d6fd9fdcca9484ccb99ed57a4120730193f36dee?source=rss" target="_blank" rel="noopener">【春高バレー全国大会】県代表 山形城北（男子）・米沢中央（女子）の主将が意気込み語る　山形(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 19:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f46676848f7d155bb2293d1246a571b615c649ca?source=rss" target="_blank" rel="noopener">メガソーラー建設計画に断固反対…市民グループ発足　山形・新庄市(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 19:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/00e08c1e3b38c9c74069160801e4db2de0296a1f?source=rss" target="_blank" rel="noopener">飲酒運転ダメ！　2026年11月末時点で115件検挙…交通手段確認・運転代行の紹介など呼びかけ　山形(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 19:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dff9dc05362dd96cdee9d613ba8b7838942c0479?source=rss" target="_blank" rel="noopener">ひき逃げ・道路交通法違反の疑いで再逮捕…酒気帯び運転の疑いで現行犯逮捕されていた男　山形・庄内町(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e3454794c9e8cf44640f08015d1333e4404002ee?source=rss" target="_blank" rel="noopener">【天気／山形】15日・16日全域でおおむね晴れ　17日～天気崩れるため日差し有効に活用を(さくらんぼテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 11:55</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

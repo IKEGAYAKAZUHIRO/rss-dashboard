@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-19 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">読売新聞</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://assets.wor.jp/rss/rdf/yomiuri/national.rdf" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261219-GYT1T00014/" target="_blank" rel="noopener">「蔵内氏ら　絶大な影響力」　百条委証人尋問　不正支出が常態化　福岡県議会</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261219-GYT1T00013/" target="_blank" rel="noopener">刑訴法違反　起訴取り消し　検察、「不適法」決定受け</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261218-GYT1T00436/" target="_blank" rel="noopener">子供ＳＮＳ　目安時間を…有識者会議　３段階規制案を提言</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261218-GYT1T00435/" target="_blank" rel="noopener">トイレ・食事・ベッド・入浴…災害４８時間内に提供　防災庁目標</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261218-GYT1T00335/" target="_blank" rel="noopener">北海道東方沖震源の地震、別海町で震度５強・マグニチュード７・２…津波のおそれなし</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 22:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261218-GYT1T00292/" target="_blank" rel="noopener">西武・プリンスホテルズ、パスポート番号など１８００件漏えいの可能性…委託先に不正アクセス</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 19:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261218-GYT1T00211/" target="_blank" rel="noopener">「全裸の男」に懲役２８年判決、車の強奪や暴力行為で１０人死傷…さいたま地裁</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 19:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261218-GYT1T00290/" target="_blank" rel="noopener">関東甲信で２０日夜から大雪の恐れ、東京２３区で積雪の可能性…首都圏の一部の路線で運休か</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 19:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261218-GYT1T00277/" target="_blank" rel="noopener">誹謗中傷からアスリート保護、官民一体の連携組織を創設…八百長やドーピングなどの不正対策も</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 19:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261218-GYT1T00280/" target="_blank" rel="noopener">「ジャニーズ」元メンバー飯野おさみさん死去、８０歳…「キャッツ」など主要な役務め劇団四季支える</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261218-GYT1T00263/" target="_blank" rel="noopener">障害者雇用、過半数の企業で法定雇用率達成できず…雇用者数は７２万８８１０人で過去最多を更新</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261218-GYT1T00256/" target="_blank" rel="noopener">厚労省の委託事業の予約システムに不正アクセス、９９２人分の氏名や電話番号など漏えい</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 17:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261218-GYT1T00254/" target="_blank" rel="noopener">「電子令状」など刑事手続きのＩＴ化、来年３月施行…４都県の覚醒剤事件から段階的に開始</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 17:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261215-GYT1T00327/" target="_blank" rel="noopener">空港でコンテナ台車引くトラクターなど特殊車両の運転技術競う…成田で「ランプハンドリング」競技会</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 17:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261218-GYT1T00021/" target="_blank" rel="noopener">「７４歳でミニスカートはかない」「心は女性というのは疑問」…トランスジェンダー揶揄した甲府市議を厳重注意へ</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 17:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/incident/20261217-GYT1T00440/" target="_blank" rel="noopener">ランボルギーニを他人名義で登録し資産隠し、老人ホーム運営元代表が起訴事実認める…民事再生手続きの際</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 17:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261217-GYT1T00395/" target="_blank" rel="noopener">メガソーラー新設「許可制」に…千葉県が全国初、計画から廃棄まで管理・「既存施設は対象外」に「残念」の声も</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 17:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/incident/20261218-GYT1T00083/" target="_blank" rel="noopener">２人逮捕の松本駐屯地、「すみません」「自分は何も…」足早に去る隊員…対外行事と隊員向け成人式中止</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 16:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261217-GYT1T00421/" target="_blank" rel="noopener">「そういうもんだ」の一言、誰かの「居心地の悪さ」につながってるかも…県が性別に伴う実例募り意見募集</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 16:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261218-GYT1T00180/" target="_blank" rel="noopener">福岡県議会の海外視察、前事務局長が不正支出への関与認める…「一種の上下関係あった」</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 15:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261218-GYT1T00192/" target="_blank" rel="noopener">捜査当局の電子データ抽出、「命令拒否の起訴」検察当局が一律取り消しへ…最高裁「違法」判断受け</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 15:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261218-GYT1T00175/" target="_blank" rel="noopener">［木枯らし　２０２６］戦火に翻弄　１３歳の決断…イランから単身帰国　寮生活</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 15:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/incident/20261218-GYT1T00123/" target="_blank" rel="noopener">愛媛県沖の小型機墜落、機体の引き揚げ作業が再開…教官２人と訓練生が搭乗</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 14:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/incident/20261218-GYT1T00039/" target="_blank" rel="noopener">「息子の死　責任とって」　遺族コメント</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/incident/20261218-GYT1T00037/" target="_blank" rel="noopener">「極めて重く受け止め」　陸幕長　「訓練とかけ離れ」　現役隊員ら逮捕</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/incident/20261218-GYT1T00028/" target="_blank" rel="noopener">マンホール転落死　書類送検…埼玉県警、業過致死容疑　死亡現場責任者を</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/incident/20261217-GYT1T00506/" target="_blank" rel="noopener">クリニック前　犠牲者悼む　北新地放火殺人５年</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261217-GYT1T00454/" target="_blank" rel="noopener">［スキャナー］防衛相対応、問題視…陸尉死亡　逮捕　「責任逃れるつもりない」</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/incident/20261217-GYT1T00493/" target="_blank" rel="noopener">拳銃押収偽装疑惑の巡査部長、「捜査線上に名前」と捜査情報漏らす音声…画策相手へ電話</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 01:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261217-GYT1T00444/" target="_blank" rel="noopener">［深層ＮＥＷＳ］「私的訓練」で陸尉死亡、佐藤正久氏「集団リンチと言っても過言ではない」</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 23:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/incident/20261217-GYT1T00269/" target="_blank" rel="noopener">タワマンでゴンドラ落下、外壁工事中の作業員３人死亡…住民「雷が落ちたような衝撃音と地響きがした」</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 18:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/incident/20261217-GYT1T00203/" target="_blank" rel="noopener">ボビー・オロゴン被告の公判、検察側が拘禁刑５年を求刑…マッサージと称し女性に性的暴行</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 17:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261214-GYT1T00463/" target="_blank" rel="noopener">クマ目撃じわり増加、暖冬で冬眠に遅れか…「食いだめ出没」に警戒呼びかけ</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 17:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261217-GYT1T00008/" target="_blank" rel="noopener">いじめ「認知」６年連続で全国最多、解消率も全国３位…積極的に掘り起こす「山形方式」</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 16:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261215-GYT1T00322/" target="_blank" rel="noopener">千葉・東金の返礼品はＪＲの「保線体験」、点検車に乗り軌間測定やレール締結…お土産は使用済み「犬釘」</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 16:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/incident/20261217-GYT1T00295/" target="_blank" rel="noopener">カズワン沈没事故、控訴審で弁護側が改めて無罪主張…即日結審し来年３月４日に判決</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 15:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261217-GYT1T00227/" target="_blank" rel="noopener">遺影に誓い「生きていく」…北新地放火殺人５年</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 15:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261217-GYT1T00286/" target="_blank" rel="noopener">福岡県の服部誠太郎知事、ぎっくり腰で公務取りやめ…復帰のめどは未定「できるだけ早く復帰したい」</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 14:44</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261216-GYT1T00339/" target="_blank" rel="noopener">スキー場で「積雪ゼロ」、長野でオープン延期や営業休止相次ぐ…人工降雪機も「冷え込み少なく厳しい」</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 14:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261216-GYT1T00361/" target="_blank" rel="noopener">郵便局の自動ドアに挟まれ７９歳女性が転倒し腰椎骨折、４４６万円賠償命じる判決…名古屋地裁「安全性不備」</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 14:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261216-GYT1T00320/" target="_blank" rel="noopener">９月の台風２５号で発生した千葉県内の停電、ようやく全て解消…大規模崩落による道路寸断で復旧に時間要す</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 14:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/incident/20261217-GYT1T00132/" target="_blank" rel="noopener">「エホバ」集会場に侵入し落書き、容疑の高１逮捕…親族が信者で「集会場に連れていかれるのが好きでなかった」</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 13:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261217-GYT1T00130/" target="_blank" rel="noopener">京都市の市立中学で教員５人が生徒の暴力理由に長期休養…複数の１年生が「死ね」など暴言・教員の救急搬送も</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 13:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261217-GYT1T00170/" target="_blank" rel="noopener">大阪・北新地の放火殺人から５年、犠牲者の遺族や元患者が現場で祈る「社会全体で防がないといけない」</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 13:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261217-GYT1T00168/" target="_blank" rel="noopener">防災庁が発足後初、南海トラフ地震想定「緊急災害対策本部」の運営訓練実施…東京と大阪つなぎ</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 13:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/incident/20261216-GYT1T00496/" target="_blank" rel="noopener">「私的訓練」陸尉死亡、傷害容疑でＯＢや現役隊員ら５人逮捕へ…死因は継続調査</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261217-GYT1T00081/" target="_blank" rel="noopener">［ニュースＱ＋］文民統制とは？…軍や国防組織の暴走防ぐ</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/incident/20261217-GYT1T00067/" target="_blank" rel="noopener">三菱重　下請法違反で勧告　公取委…３６社に器具無償保管</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261217-GYT1T00068/" target="_blank" rel="noopener">湖沼堤防「安全性」見直しへ　国交省　高水位時間など再検討</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://www.yomiuri.co.jp/national/20261217-GYT1T00071/" target="_blank" rel="noopener">「災害対応しやすく」半数　市区町村アンケ　新たな防災気象情報</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 05:00</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

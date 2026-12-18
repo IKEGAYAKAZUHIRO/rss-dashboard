@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-19 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">とちぎテレビ</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/tochitele/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/926d1896915a57ed37da54d7e21398054ad61343?source=rss" target="_blank" rel="noopener">【地震】栃木県内で震度1 栃木県北部を震源とする最大震度1の地震が発生 津波の心配なし(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 04:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/004fd00b39c2019ae5342ab56cc8996234d086c7?source=rss" target="_blank" rel="noopener">【地震】栃木県内で震度1 栃木県北部を震源とする最大震度1の地震が発生 津波の心配なし(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 03:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bc27f30efb6febc62a8ec9c039cc6bcc65b3ce2a?source=rss" target="_blank" rel="noopener">【地震】栃木県内で震度2 北海道東方沖を震源とする最大震度5強の地震が発生(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 22:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/77ddca31429c0d7d1af63bd2ea01d40e30920576?source=rss" target="_blank" rel="noopener">佐野日大へ大会スポンサーが記念品贈呈　４大会ぶり１０回目の全国高校サッカー選手権出場(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 17:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/aa63ea25aaa38bc250bb680d79cecd5d50f599d8?source=rss" target="_blank" rel="noopener">インフルエンザ　栃木県内全域で警報レベル目前　感染症一週間（１２／７～１３）(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 10:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e5a91a1ae5c50566cb0443c87dfb86e586263831?source=rss" target="_blank" rel="noopener">世代超え音楽で地域ひとつに…町民とプロが歌い上げる「歓喜の歌」 那須第九祭り開催(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 09:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2cffb209d8d47d79bf516fe7280c8b031eff64ee?source=rss" target="_blank" rel="noopener">運転免許証ＩＣチップ　一部で変更情報未追記　栃木県警発表(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 00:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/85535e2244bc4879caad2b7e469ce2fc8bacc408?source=rss" target="_blank" rel="noopener">激レア貨物「シキ車」運行に密着　栃木県小山市の貨物線「小山引込線」【キャスターがゆく！】(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 21:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a0f3f049786f3371216fdaf013fe64d7a48d01c7?source=rss" target="_blank" rel="noopener">クリスマス目前　那須赤十字病院で恒例のクリスマスコンサート　すわじゅんこさんが５曲披露　大田原市(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 20:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/752c4bab308db8b222a5b3c114248a1473de6846?source=rss" target="_blank" rel="noopener">LRTで車両火災想定し訓練　関係機関が連携深める　(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 19:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6cf41b47d4134eb3cba1c78eba169f0fdb09693f?source=rss" target="_blank" rel="noopener">ヘルメットでも髪型キープ　高校生にコツを伝授する交通安全教室　宇都宮市(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 19:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b2012d121aed8223dcedd94ea4485d88eb245896?source=rss" target="_blank" rel="noopener">「もし私が知事になったら…」　栃木の未来を思い描く作文コンテスト表彰式(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 19:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/48373bbf386de832da7a7ec440ef4791009f3823?source=rss" target="_blank" rel="noopener">第二地銀協会　次期会長に栃木銀行仲田頭取が内定(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 19:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f32e6a935a4d92b30ad5ef767c6cdbfd0c90ee46?source=rss" target="_blank" rel="noopener">市貝町の温泉施設でレジオネラ菌　１８日から臨時休館(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 18:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/901b7b6763145c87cdcc1b5c4dc4aa1d347653a3?source=rss" target="_blank" rel="noopener">約４７億３千万円増額　補正予算案が可決　栃木県議会通常会議(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 14:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5cf8b6926d8bf23ebb21cdc79d53a36bf9a0d1ec?source=rss" target="_blank" rel="noopener">【地震】栃木県内で震度1 茨城県北部を震源とする最大震度2の地震が発生 津波の心配なし(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 14:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ad4bc534df2379117bd01706f1d34377c29d3d47?source=rss" target="_blank" rel="noopener">悪天候や気温上昇で雪不足　一時営業休止　ハンターマウンテン塩原(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 09:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d6d811784bdf0f88297d776fcf96246c0f66f3f4?source=rss" target="_blank" rel="noopener">【インバウンド誘客】礼節重んじる精神性に注目！栃木県で「武道ツーリズム」の海外旅行会社向け視察ツアー(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 09:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d9a01626c1687d1b686c81838b1154b60c03c9f3?source=rss" target="_blank" rel="noopener">治山工事で農林水産大臣賞　那須塩原市の建設会社が知事に受賞を報告(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 20:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a7f9f73e1e063183bb9ee5598ffbdd5df852f7bc?source=rss" target="_blank" rel="noopener">個性豊かな布はり人形１５０点が勢ぞろい　宇都宮で川本哲子創作人形教室作品展(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 20:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7f6a73df9160410d319c068cbcda17cb9d494e66?source=rss" target="_blank" rel="noopener">国民文化祭の百人一首競技かるたで２連覇　栃木県代表チームが知事に優勝報告(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 20:29</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3a0d72e1bc011b9bedd7f21f42fad4ca21c23397?source=rss" target="_blank" rel="noopener">栃木県教育委員会　わいせつ行為をした養護教諭と酒酔い運転をした小学校教諭を懲戒免職(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 20:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e7f0abfa1409f0dcb86c8f7452850726c77f1bb8?source=rss" target="_blank" rel="noopener">栃木県の日本酒の魅力　北米にPR　ジェトロが主催　バイヤーたちがツアー(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 09:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f0bfdc12c9a3c546cdf09b79be5cd0d143ff2cf4?source=rss" target="_blank" rel="noopener">栃木ゴールデンブレーブス　優勝狙う新戦力 県内出身は４人(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 22:28</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/991a233e997c543d39c7b289da1cd1376ba84339?source=rss" target="_blank" rel="noopener">「クマの被害を防げ」　特製の箱わなを県に寄贈　小山市に工場のある自動車部品メーカー(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 22:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/93287664c7e4bbd68254ae72e830de32921f3eee?source=rss" target="_blank" rel="noopener">日本一高いえびす様のすす払い　真岡市の大前恵比寿神社　「来年も良い年に」と願い込め(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 22:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/12049f00b46ffa57d44e5f6c304ae1d2599e1b73?source=rss" target="_blank" rel="noopener">森友瀧尾神社で県内屈指の大しめ縄奉納　(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 22:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/52b7b7b03f7e86efbe548abc087742dcd403e7fe?source=rss" target="_blank" rel="noopener">新県立病院　がんセンターと栃木医療センター融合で総合病院化　骨子案示される(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 22:19</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e13ca3131c2b6af4022df18d4d78386f704ea548?source=rss" target="_blank" rel="noopener">【特集】23年ぶりに宇都宮に帰ってきた大衆演劇　宇都宮劇場で新たな物語が始まる(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 22:19</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b4a49a94be38f3404c4a214db41915dc612e65e2?source=rss" target="_blank" rel="noopener">【地震】栃木県内で震度2 茨城県南部を震源とする最大震度2の地震が発生 津波の心配なし(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 18:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ade5cf6c54b0631f20d3bcd7c79337e52282a4ef?source=rss" target="_blank" rel="noopener">ラグビー栃木ホンダヒート　記念すべき本拠地移転後　初めてのシーズン開幕戦ドキュメント(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 21:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/69ac7051b881f4c3f6e2be9d2f81b2c1f38ecb4d?source=rss" target="_blank" rel="noopener">２０２６年の漢字は「嵐」　相次ぐ水害に値上げやサイバー攻撃　栃木県民の反応は(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/546054af3d5ae52bf4d4938518ac2702f3342145?source=rss" target="_blank" rel="noopener">「見えない」を声で支援　小学生がブラインドサッカーを体験　下野市(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3de09fbc74a7c0e2d7289b956f1f5697b0f6b1dc?source=rss" target="_blank" rel="noopener">若者の選挙意識アップへ　実際の投票用紙を使い生徒会選挙　今市中学校　日光市(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9d459efe4a04cbbd44ed6d8f05923ef647a29fab?source=rss" target="_blank" rel="noopener">1年間の穢れを大掃除  恒例 日光山輪王寺 三仏堂すす払い　(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 18:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d0539418d6bf8dbd7e1bfd1fecdbd0b2ed280201?source=rss" target="_blank" rel="noopener">栃木ホンダヒート１２月１２日開幕　宇都宮に移転後初のシーズン　選手と監督に意気込み聞く　(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 10:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/125f634e36fc7302e0f1c8a55c203e6d9e14d74e?source=rss" target="_blank" rel="noopener">宇都宮文星女子サッカー部　４大会連続１１回目の全国出場を報告(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-13 19:38</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0543f66511c10bd1fb4fc256234b7908b67fc9fb?source=rss" target="_blank" rel="noopener">「グランメゾン陽東」一日限定オープン！　宇都宮大学の学生がコース料理を提供　　(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-13 19:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b7680eb2b27b4bbbfb302cf24067e3712e2d4643?source=rss" target="_blank" rel="noopener">パトカーやクラシックカーが交通安全パレード　あのお笑い芸人も１日署長に　栃木県(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-13 19:28</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cf69757dc35f5a4f77db1bcebc65925931720fdd?source=rss" target="_blank" rel="noopener">ラグビーリーグワン開幕　栃木ホンダヒートは栃木に本拠地移転して初の試合ドロー　(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-13 11:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2d51a6755308a1a25a80d7754dced90f52f49138?source=rss" target="_blank" rel="noopener">良い年へ願い込めて　日光の社寺・神橋で「すす払い」　日光市(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 20:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5d69e615eecfccd6d416e3838e685f3aa4983f6e?source=rss" target="_blank" rel="noopener">【地震】栃木県内で震度1 福島県沖を震源とする最大震度2の地震が発生 津波の心配なし(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 00:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bdaf56afa65029adc0faa0e1eb24e6a34f8edc43?source=rss" target="_blank" rel="noopener">フィンランドのサンタが那須町の小学校を訪問(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 20:29</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5d6931286031d3cf46386b20b0b93d2ccba11b32?source=rss" target="_blank" rel="noopener">「県民の期待に応える走りを」　全国都道府県対抗駅伝の栃木県選手らが知事に出場報告(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 20:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1261d1188075dd8d2616805a721e0b28050f1f95?source=rss" target="_blank" rel="noopener">アジアパラ大会の陸上１５００メートルで金メダル　小山市の澤田選手が知事に優勝を報告(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 20:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/635cc440cc58026e249f741f2c91d80707d5b745?source=rss" target="_blank" rel="noopener">交通死亡事故抑止へ　パトロール部隊　出発式　年末の交通安全県民総ぐるみ運動　栃木県(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 20:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4fc02f391749b14ad6703da9c21f3e1631b76a3d?source=rss" target="_blank" rel="noopener">福祉や教育の現場に新たな学び　「挑戦」などテーマにエデュケアライズグループがセミナー(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 09:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/efd04bd8fcd8d355fe695f73eff93e64e3daaf13?source=rss" target="_blank" rel="noopener">重量挙げ世界一を福田知事に報告　世界マスターズ大会(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 09:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/29789b12873abc91b36b5ffd58c1b7f74086b6cc?source=rss" target="_blank" rel="noopener">飛躍へ　宇都宮ブリッツェン　２０２７シーズン新体制発表(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 09:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/46155576261a1d541f68af2f2c553555a4f184e5?source=rss" target="_blank" rel="noopener">インフルエンザ　安足地域で県内初の警報レベル　栃木県(とちぎテレビ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 19:51</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-19 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">プレジデントオンライン</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/president/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/06d6be841f9ba4d78c0199e1537921402d894b61?source=rss" target="_blank" rel="noopener">｢早めに飲んだら早く治った｣は医学的にありえない…現役医師が明かす&#34;市販の総合かぜ薬&#34;の不都合な真実(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 06:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9007ea2617bfc1488482fc1bddc99955a64cbf04?source=rss" target="_blank" rel="noopener">日本車を冷遇しても､自滅するだけなのに…欧州の自動車メーカーさえ拒絶する｢EUの過剰規制｣の結末(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 06:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5661cb4456edbf1d644da14655144aed7f03ae4a?source=rss" target="_blank" rel="noopener">｢小3からSAPIXでガリ勉｣はもう古い…富裕層の子だけが通う､最も効率的に｢早慶合格｣できる&#34;裏ルート塾&#34;の正体(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 19:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3f4a1d22ae509c124ac883c8e33f109d4dfabc34?source=rss" target="_blank" rel="noopener">選ばれるのは一番速く泳いだ精子ではない…イギリスの研究でわかった受精の主導権を握る&#34;本当の主役&#34;(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7e5db2a6e8977500230e533c30565eb36745ac75?source=rss" target="_blank" rel="noopener">がんでも老衰でもない…日本人の3人に1人が患い年約17万人が命を落とすのに44%が放置する&#34;静かな病&#34;の名前(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/920abcc35979f3fdd49a43aadd8847829ac799a6?source=rss" target="_blank" rel="noopener">｢ビールは瓶のほうがうまい｣は大間違い…プロが伝授｢缶ビールが店の味に近づく｣自宅でできる&#34;2分の注ぎ方&#34;(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 17:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/515326ff984b6248144f42e4f8999dfe40f53142?source=rss" target="_blank" rel="noopener">社長なのに会社の忘年会に呼ばれなかった…｢儲からない｣と言われた｢枡｣メーカーを継承したヨソ者社長の大逆転(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 11:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/99f8f40d7fe40e63689b10da8b897dfdab71a03d?source=rss" target="_blank" rel="noopener">白組から｢演歌｣が消えるわけだ…平成J-POP歌手が並ぶ｢紅白歌合戦｣に映る､氷河期世代の皮肉な現実(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 11:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/eabba3b79cb05607b9e6e1bbcdf1e48ea0daf4a8?source=rss" target="_blank" rel="noopener">悪妻か､モラハラ夫の被害者か…｢ブラッサム｣天才詩人･萩原朔太郎の妻が2児を捨て18歳の男に走るまで(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 11:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d1627c34c9e6b8a0b1e093f0054bd758d2887059?source=rss" target="_blank" rel="noopener">｢時間を見て行動できない｣子が大変身! わが子に｢時間感覚｣が身につくマジックワード(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 10:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e8cd6aef7deba63ffed2761ccff4a365fdd03f65?source=rss" target="_blank" rel="noopener">天皇陛下が利用された貴賓室は別格…MUFGスタジアムになった国立競技場にできた&#34;スイートルーム53室&#34;の中身(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 10:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/66c6b82d15c38756a92b9d418aff4fd259fe319a?source=rss" target="_blank" rel="noopener">英語で｢Pardon?｣と言ってはいけない…おかしすぎる学校英語の正しい言いかえ9選(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 10:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e6a8755d1b192114b648a848f35e288074da98fb?source=rss" target="_blank" rel="noopener">公務は1分刻み､水も飲めないのに笑みを絶やさない…皇族と親交のあった禅僧が説く｢品格ある笑顔｣に近づく練習(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 08:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4ab9ee0b305e0074681034e067ae30648d06baac?source=rss" target="_blank" rel="noopener">旧宮家の養子は空振りに…25歳を迎えた愛子さまのご結婚までに｢皇室典範の再改正｣が欠かせない理由(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 07:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/abc57f3f6e314c9534eff2fa0402e57d1b75e756?source=rss" target="_blank" rel="noopener">｢お手伝いさん｣になるはずが､宇野千代の世話を36年…｢ブラッサム｣で松たか子演じる“秘書のモデル”の正体(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 07:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9506d63e3249e2dbd3d3cb6bd275796b4409e606?source=rss" target="_blank" rel="noopener">トヨタは｢ギリギリまで決めない｣から世界一になれた…日本企業が持っている｢技術｣よりすごい&#34;本当の強み&#34;(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 07:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c7f8b271ec36e9288711ab988de92212122cd35b?source=rss" target="_blank" rel="noopener">AIを使うよりずっと個性的な文章が書ける…プロのライターが&#34;この人の比喩は使える&#34;と話す｢ツッコミ芸人｣の名前(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 06:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e72e9aed716f0946e39ef40999db8fd48f89eaa4?source=rss" target="_blank" rel="noopener">ドアに鍵をかけてピストルを向けた…｢ブラッサム｣宇野千代の&#34;3人目の夫&#34;東郷青児が迫った常軌を逸した求愛(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 06:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3be0992a17db36e84412f1b180b65132a8a2aa07?source=rss" target="_blank" rel="noopener">日本の｢失われた30年｣よりもお先真っ暗…｢豊かになる前に老いる｣中国を覆い始めた&#34;長く冷たい冬&#34;(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 06:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a54d00fd6e6bce1604aeb9c98eb28d2a29e38085?source=rss" target="_blank" rel="noopener">｢日本に返そうとしても返せない｣…北朝鮮高官の拉致情報を田原総一朗が持ち込んでも､外務省は動かなかった(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 20:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d8cc883dade3d857f9e95a4916f4ea8b95819a25?source=rss" target="_blank" rel="noopener">日本は自国民を守れない｢情けない国｣に…安倍政権でも高市政権でも､拉致問題が一向に前進しないワケ(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 20:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4e0f50e5cc9e907d6cdc692a079777a2d7a069a1?source=rss" target="_blank" rel="noopener">何年も尾行した北朝鮮の大物スパイを取り逃がした…拉致事件が相次ぐ前､福岡県警に警察庁が下した判断(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 20:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/315892bc20fe9987ec7577a82d7ab9f70065b9f5?source=rss" target="_blank" rel="noopener">｢偏差値の低い私立中｣で何が悪いのか…｢偏差値｣｢コスパ｣でしか子どもの学校を決められない親への嘆息(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 19:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3ca1e64ac9fe80a8a8e73d14624494d2b1113438?source=rss" target="_blank" rel="noopener">水道､電球､ガスレンジが登場しても家事が減らない…100年前のフランスで｢女性の浮いた時間｣を奪ったものの正体(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 18:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2b190e3ffb44a21464112669bd9d7cabc84087a7?source=rss" target="_blank" rel="noopener">忘年会の2次会にダラダラ行くのは日本人だけ…世界の一流が飲み会に行く前に決めている｢たった2つのルール｣(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 17:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2fe486641c7a5866390f682fa29854bb5f3a1f1f?source=rss" target="_blank" rel="noopener">｢忙しさ｣でも｢板挟み｣でもない…約79万人･60年分の研究で判明した｢最も有害な職場ストレス｣の正体(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 17:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/346a20beedc95150192c0ed395fcc3f6e78e498f?source=rss" target="_blank" rel="noopener">富士山なら全員を下山させられるが…パタゴニア元日本支社長が好業績でも辞任を決めた&#34;ヤフー元社長の言葉&#34;(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 17:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8c612544d0ef2f6ea13b53482265c92907aa309c?source=rss" target="_blank" rel="noopener">｢織田翔希が巨人入団で一安心｣とはならない…年俸総額がドジャース1球団にすら及ばないNPBの絶望的な危機(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 17:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/953b9235b5d14f479f55b8107fcb981e066806d8?source=rss" target="_blank" rel="noopener">日本円はすでに｢世界最弱｣なのに…高市首相の悲願｢10兆円の消費減税｣が日本人を苦しめる&#34;これだけの理由&#34;(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 11:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/01b7534f5d7b8d08d63f6509ca58b92d19e07764?source=rss" target="_blank" rel="noopener">人の話が聞けない子どもを｢話が聞ける子｣に変える魔法のフレーズ(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 10:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/21902f28b8baa8ca8de39f2c6eba189bc269b7dd?source=rss" target="_blank" rel="noopener">｢高い､回転率悪い､元が取れない｣の三重苦…吉野家より増えた｢麻辣湯店｣が&#34;一発屋&#34;で終わるこれだけの理由(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 10:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7c4d0d570b830f4dd70d0d39c09f3648d898b46d?source=rss" target="_blank" rel="noopener">宇野千代は自分が主役でないと気が済まない…壮行会の主賓､吉屋信子を困惑させた計算ずくの装い(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 08:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5133b5cb0a53f501903b090c84e1e77999acfaee?source=rss" target="_blank" rel="noopener">詐欺を疑っていた社員が1週間で15回送金…ビデオ会議の全員が偽物だった｢40億円詐欺｣の一部始終(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 08:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/118b137cf2c40ddac865f414b08c5962e5174cef?source=rss" target="_blank" rel="noopener">締め切り直前まで動けないのは当然…先延ばし癖の会社員が｢5日かかる仕事を2日で片付けた｣&#34;最初の一手&#34;(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 07:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c2a31f9b9da927a6cecb4a598c38eb7a7388264a?source=rss" target="_blank" rel="noopener">実家の墓にも嫁ぎ先の墓にも入らない…｢他人と同じ墓に入る｣と決めたシニアが片道2時間かけても集う場所(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 07:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/33b9adf6e428a2b85bcbfc69764f7a32fbac380e?source=rss" target="_blank" rel="noopener">宇野千代は別の男と暮らしていたのに…尾崎士郎との破局から10年以上も振り回された&#34;千代の妹&#34;のその後(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 07:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9a24943db69184f87103045a1194388237259d16?source=rss" target="_blank" rel="noopener">インドでシェア4割でも｢四輪だけでは生き残れない｣…スズキが2040年度までに&#34;1万機&#34;つくる意外なクルマ(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 07:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1da4db456418b2979f252eca17a7ebdccd4cca9e?source=rss" target="_blank" rel="noopener">年下夫にモテるための｢おかっぱ｣だったのに…宇野千代が無邪気に｢若く見える｣と話した断髪で始まった負の連鎖(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 06:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5b27a38bd7c36e2606b72fb58c6edb4484263b3e?source=rss" target="_blank" rel="noopener">リニア工事に不可欠な｢唯一の道路｣が長期不通に…マスコミの｢2040年代開業説｣を打ち砕く静岡工区の現在地(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 06:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fa64ebc4d3fb6b2e566532602436031f6c83aa6b?source=rss" target="_blank" rel="noopener">財政破綻でも国債暴落でもない…高市首相の｢責任ある積極財政｣の先に待ち受ける&#34;本当のリスク&#34;(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 06:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ad114eb2a30dd5f73965c3a33fe3ae5cdcb56bdc?source=rss" target="_blank" rel="noopener">｢人生で一度きりの恋人｣とは結婚しなかった…90歳の下重暁子が半世紀連れ添う夫と結婚を決めた&#34;意外な瞬間&#34;(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 20:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/df014db775a26c4e2059de3352ec08efa751d5a4?source=rss" target="_blank" rel="noopener">塩漬け肉に飽きた船員が5人の命を救った…無人島でジョン万次郎を見つけた米国船が追っていた｢金になる獲物｣(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 19:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1f2ded54d8d622636bcdbf6f62bcefb78dce9f52?source=rss" target="_blank" rel="noopener">中国が｢一人っ子政策｣を40年近く続けた結果…親の通院日に､遠方で暮らす子が｢中国版メルカリ｣を頼るワケ(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 18:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/377e1485a6de6ed1de3c89891b4866423c0a613a?source=rss" target="_blank" rel="noopener">母親でも父親でもない…仏ジャーナリストが｢人類の発展を促す切り札｣と呼ぶもう一人の子育て役(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 18:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/725d70d8fbef422ed581a2d51ad1a485caf78cf0?source=rss" target="_blank" rel="noopener">ウォーキングよりも筋トレよりも手軽にできる…立命館大教授が考案&#34;硬くなった血管&#34;を戻す｢ゆるい室内運動｣(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 18:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fa471d650158e8e41aa5118099aa74d14edacf27?source=rss" target="_blank" rel="noopener">高級飲食店でも美術館でもジムでもない…私が目撃した&#34;ガチのビジネスエリート&#34;が｢仕事終わりに通う場所｣(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 17:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e0d44f3b6fe884b587ba223357e305aed7cc6fd7?source=rss" target="_blank" rel="noopener">謎の所持金13万4000円の出所は語らないまま…｢帝銀事件｣平沢貞通が18回の再審請求の末に迎えた95歳の最期(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 17:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b21fa96d9102d5cceb5ca02984f3c304a150ae5b?source=rss" target="_blank" rel="noopener">会うと超楽しいのに別れたらホッとする…『CanCam』読者の4割が自称した&#34;社交的陰キャ&#34;の正体(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 17:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6f720050f7dfa5b5b3b3e954447227d58a1b9cbd?source=rss" target="_blank" rel="noopener">｢名探偵津田｣はバラエティであり公開実験である…社会学者が｢水ダウ｣演出家に見た&#34;テリー伊藤以上の怖さ&#34;(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 15:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fdd6233ebf83908af1508b43b9fc9297cc4f32b6?source=rss" target="_blank" rel="noopener">中国艦を｢見ているだけ｣なのか…護衛艦で警戒監視にあたった海自元幹部が明かす｢任務で一番きついこと｣(プレジデントオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 11:20</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

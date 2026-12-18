@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-19 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">テレ玉</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/teletama/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cee1784740ea36f67938c7184e32cde532bdf2b5?source=rss" target="_blank" rel="noopener">日本郵便関東支社　元社員 ゆうパック１４個横領／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 22:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1ff111a66f47f40177f3dc0ca53377a2eec4fe2e?source=rss" target="_blank" rel="noopener">県警本部長ら　大宮駅周辺を巡視／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 22:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/696dafa0bec5608189543cd26759d4151d88ac1d?source=rss" target="_blank" rel="noopener">朝霞市「あさか冬のあかりテラス」／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/535ca2b86ad48827673c5a2229475fa01609b36f?source=rss" target="_blank" rel="noopener">「くつろぎ」を考える コメダ珈琲店が出前授業／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e401aaa11678c391225148f3a336ca370370eb46?source=rss" target="_blank" rel="noopener">ＪＲ年末年始の指定席の予約　下り１２月３０日ピーク／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a598159c762eefaba468d6512d5fc5025986e36a?source=rss" target="_blank" rel="noopener">さいたま地裁 西村大輔被告に懲役２８年の判決／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/10596ec068ff6dcf5923b1a3ebcbd513ff77d516?source=rss" target="_blank" rel="noopener">４５議案可決　さいたま市議会　閉会／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b65cbabd0ef2ad442c7811b37814be0fce2314b2?source=rss" target="_blank" rel="noopener">八潮道路陥没現場　井林国交相　復旧状況を視察／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 18:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/40369716fd3a256ef617aef54a85c9e80fc451ea?source=rss" target="_blank" rel="noopener">都からの法人事業税引き上げ　大野知事「大きな一歩」(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 22:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fae9c5c7c4e1ec1c725e3aa5521aa10adb9c50df?source=rss" target="_blank" rel="noopener">マンホール転落で４人死亡 現場責任者を書類送検／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 19:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/89096a2941c283a957307f7c3b061e09deb673d3?source=rss" target="_blank" rel="noopener">拳銃押収事件で 警察官が男に捜査情報伝えた疑い／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 19:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c95f6980dbcc94f5fa024f195ce878f6662e8bad?source=rss" target="_blank" rel="noopener">埼玉大生が学ぶ 学生向け乳児院・里親制度 勉強会／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 19:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bddae739de01818d1dc71cfe370829e979e38aa3?source=rss" target="_blank" rel="noopener">全国高校サッカー選手権出場 西武台で壮行会／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 19:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f628250ad2213dce47a1baa2bab553e3298f6e90?source=rss" target="_blank" rel="noopener">川越狭山セコムラガッツ 新スタジアム公開 ／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/08a02b2aa22cef09403e246ef679b1286bad1c89?source=rss" target="_blank" rel="noopener">イルミネーション 宮代町・東武動物公園／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 18:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/456a6e40dc67f8308a79d2f3721570e8321e61ba?source=rss" target="_blank" rel="noopener">埼玉県 １１月の景気動向指数 ５か月ぶりに悪化(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 12:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2f53266af12a07fb46dea4c9214fb2c4aa0631e5?source=rss" target="_blank" rel="noopener">Watch Report「浦和駅前 3商業施設」(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 11:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0e2b9cf7f83a3d23f8e2c9e2214e87b9661b39e1?source=rss" target="_blank" rel="noopener">女性２人殺害 承諾殺人 控訴審初公判／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 22:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bf1e9fb51f4817e22c2241de6b0ca88b3198efbf?source=rss" target="_blank" rel="noopener">マリーゴールドの丘イルミネーション／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 19:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/276f489868190dbd785ac4b36dcfdeeaf472fbe0?source=rss" target="_blank" rel="noopener">熊高・熊女の共学案　現役生の請願　文教委趣旨採択／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 19:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5f0a1989c591b32006d8dce3c03784cd0b168e32?source=rss" target="_blank" rel="noopener">さいたま市　清水市長　ことしの漢字は「愛」／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 19:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d8defc01b3bd8bca337a41b5e07c0f26898d8892?source=rss" target="_blank" rel="noopener">車２台の事故　歩道の２人巻き込まれ１人死亡／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 19:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cee1fe72263ceff94763927f279ef7cbb6922f33?source=rss" target="_blank" rel="noopener">県立小児医療センター院内での調査・検討終了を報告／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 19:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bbc919eb8d6683d9d461be261b1c521ac6870175?source=rss" target="_blank" rel="noopener">川越市の図書館で切り絵作家・百鬼丸さんの原画展／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 19:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/df7aabba9d2272b2efc938c802209ee1874a64d5?source=rss" target="_blank" rel="noopener">川越市　図書館で切り絵作家　百鬼丸さんの原画展／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 12:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4118b579386efbb0be7ede1f1dcb6f80df003b85?source=rss" target="_blank" rel="noopener">交差点で車２台の事故　歩道の２人はねられ１人死亡／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 12:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8a7357960a00d86ee1e3b260d368c39e390c6c77?source=rss" target="_blank" rel="noopener">「第五福竜丸」被ばくの記録　平和を考える展覧会／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 18:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1b4df8906c5d9455c7ee38bcb02421f07d7be3ae?source=rss" target="_blank" rel="noopener">交通事故抑止などを目的　年末年始特別警戒出発式／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 18:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9899632b861eb3c541b37e5d2fb8ae154126213a?source=rss" target="_blank" rel="noopener">県議会　ハラスメント防止研修会／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 18:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6099c3406e2551395710363fde5591028df2acd3?source=rss" target="_blank" rel="noopener">三芳町長選挙　１５日告示／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 18:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c8800fe0256114183d1d60f4d30d9d0145a78b25?source=rss" target="_blank" rel="noopener">男児に性的暴行疑い　児童養護施設の元職員を再逮捕／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 18:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bf92658ea38517eae9dde3b0cac1175f08cfede6?source=rss" target="_blank" rel="noopener">熊谷市　車いすの高齢男性　貨物車にひかれ死亡／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 18:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/15c84c29c3f9f68ff006d8700d82d69647152a21?source=rss" target="_blank" rel="noopener">男が住人から現金など奪い逃走　春日部市の住宅／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 18:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5d91027bd53988b021f7cf098fe5fc9a92931f74?source=rss" target="_blank" rel="noopener">【報道特集】人と人を結ぶ病院ピアノ(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 16:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2e44001e629a5b98993e1db97a8f66e2bb492652?source=rss" target="_blank" rel="noopener">実習中のインドネシア大学生　清水市長に活動報告／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 22:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3ee46c2317709935c26239dbf4ac44a1e6f66ce7?source=rss" target="_blank" rel="noopener">２０２７年国際園芸博覧会　記念貨幣「打初め式」／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 22:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d639d078566bf81f39b48348b3cb3a47bad9a0f2?source=rss" target="_blank" rel="noopener">“全裸男”殺人など１０の罪　検察　無期懲役を求刑／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 19:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0a0a928104ba793677147fcbc87f084b40bc23a1?source=rss" target="_blank" rel="noopener">１１月の県内企業倒産　６か月連続　前年同月上回る／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 19:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/714fb54890f6ff1b0d53a9886335d87853db6430?source=rss" target="_blank" rel="noopener">全国高校サッカー健闘誓う　西武台の選手ら／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 19:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8e7673fef11c82f36ec17b3bdea346baf1d15968?source=rss" target="_blank" rel="noopener">シリーズ イルミネーション「東松山ぼたん園」／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 19:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/81a23894781f42112adfaaa4092a16c112af9917?source=rss" target="_blank" rel="noopener">越谷市のひったくり事件　４１歳男を逮捕／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 18:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/21fa58256d5a91f38b0c72845c405150e7f1e1ad?source=rss" target="_blank" rel="noopener">１１月の県内企業倒産　６か月連続　前年同月上回る／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 12:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2376f5e53aaffa502d2cf2a75e2d1533b96b9e4d?source=rss" target="_blank" rel="noopener">「飲酒運転」で親子３人けが　危険運転疑いで男逮捕／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 12:28</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8670ca50e98b55ea4a54dfc3a883787b8cb53f65?source=rss" target="_blank" rel="noopener">【川口市】創業47年！家族で受け継ぐ老舗焼き鳥店の物語　「めんどり」(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 11:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2581a065d0e549c3eef4907254473f515b3383e2?source=rss" target="_blank" rel="noopener">越谷市　ひったくりで女性ケガ　前日も発生／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-13 18:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/55887cb008d89c1354e3c61cac5983d69156d988?source=rss" target="_blank" rel="noopener">花咲徳栄卒のプロ野球選手　地元で野球教室／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-13 18:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4d31fa74587410aac0b382b1c64531507b5fda6b?source=rss" target="_blank" rel="noopener">スポＧＯＭＩワールドカップ目指し　埼玉予選会開催／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-13 18:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f650aa679be32a8232cc07f76dd100c5684010b5?source=rss" target="_blank" rel="noopener">さいたま市浦和区　年の瀬恒例　十二日まち／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 18:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2d96eaf59bd38f7884dfc03212fd05e6c1120359?source=rss" target="_blank" rel="noopener">ふくいのグルメ　いいもの発掘フェア／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 18:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cdab25565f60f4b799c3f6c95441b4787cfe034a?source=rss" target="_blank" rel="noopener">的場浩司さんが特殊詐欺被害防止を呼びかけ　吉川市／埼玉県(テレ玉)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 18:10</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>
