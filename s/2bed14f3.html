@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-26 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">Wedge（ウェッジ）</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/wedge/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4f68fc337078020ccdfd7d8833eee134a17b4f49?source=rss" target="_blank" rel="noopener">人気連載「モノ語り」の記事5選、年末年始帰省のお土産を選ぶならこれ！東京、静岡、大阪、愛媛のこだわりの品をご紹介(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d66535049bce1f2d8c4c8d324f806208742f949e?source=rss" target="_blank" rel="noopener">日本社会、家族の変容を「お墓」から読み解く(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a6d0255fc1bce9718f33eb712650ff252b2c78df?source=rss" target="_blank" rel="noopener">生き物たちの「楽園」は自分の手で創れる！　姿を消した「棚田」から始まる旅(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0d95996ee256083592e537c093d1265995783d6c?source=rss" target="_blank" rel="noopener">なぜ、ロシアはウクライナとの戦争をやめないのか？プーチンの「歴史認識」から見える思考回路(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c0f0695cf7e49dd104b3ab00fa0847a228bd612a?source=rss" target="_blank" rel="noopener">トランプの在韓米軍撤退発言も…節目を迎える米韓軍事協力、宇宙防衛や戦時作戦統制権、広がる議題と持ち越される議論(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/475b3405c5e07e3893ea56c3e74a09ad04357bcc?source=rss" target="_blank" rel="noopener">欧州と米国に締め出され、国内市場も低迷し始めた中国自動車…次なる牙はどこにむくのか(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ace36f14afb78ffd8d76521b6e49d41d0faf6dd3?source=rss" target="_blank" rel="noopener">怪物を抱擁するため中国・深圳に行ったトランプ…外交に軸足を移しつつあるのか？米中ロ会談後の次なる狙いは何なのか(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b16c4be7c3a0424cf874bcd59be5fc874585f783?source=rss" target="_blank" rel="noopener">平時の個人情報漏えい、軽視は禁物！ 来るサイバー攻撃の〝嵐〟に備えよ(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3f3b865ca9fcfc02749c4b9bc98eea9945b14592?source=rss" target="_blank" rel="noopener">そもそも悪魔とは何なのか？500年前の日本人も疑問を抱いた、キリスト教の「深い神秘」(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d3ee8162d7536b1e1529e9a6e0b599509b53728a?source=rss" target="_blank" rel="noopener">イランの“亡霊”で1年を棒に振ったトランプ…2027年にも深まる懊悩(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c7a7373e7f85b6396b3af08a7fb43f5834531ee2?source=rss" target="_blank" rel="noopener">『進撃の巨人』や尾崎豊とも重なる、『あしたのジョー』が問いかける幸福の問題(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5a4e0bccc9d57fe58b95269e7ffec2852673625c?source=rss" target="_blank" rel="noopener">４回目のトランプ・金正恩会談で起こりうる、日本にとっての〝最悪シナリオ〟対抗策に必要な国内での核に関する議論とは？(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e2ecaa16c43af76ed91e5383964273dd2599c635?source=rss" target="_blank" rel="noopener">安保三文書策定から４年 約43兆円の防衛費で日本の「防衛力」は強化されたのか？(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8e7e3d2f3626226c7baa3964137e3bd6e8718045?source=rss" target="_blank" rel="noopener">なぜキリスト教には「悪魔」が必要だったのか？唯一の善なる神が創造した世界に存在する、「悪」の根源(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3f1da940684268adf7386611d7d5e5c466b34bf3?source=rss" target="_blank" rel="noopener">G20サミットで見えたウクライナ情勢を巡る欧州の結束、トランプ大統領による習近平厚遇でも露わになった米中間の〝溝〟(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ad07924171a279303521b4be33aeb9e100122130?source=rss" target="_blank" rel="noopener">上がり続ける新卒の初任給、「賃金圧縮」が進む中堅社員の嘆き……ユニクロのファーストリテイリングはこの課題にどう向き合ったのか？(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2b5c627e9385fb8e09c29cbf5444932dc764a98d?source=rss" target="_blank" rel="noopener">格安航空の雄エアアジアに試練――「誰でも飛べる空」を開いた風雲児の誤算――(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3535c42fe6bf730b687ecc59148697bb691ca397?source=rss" target="_blank" rel="noopener">エヌビディア・スキャンダルで限界が露呈した輸出規制、AI規制の実効性が高まらない複雑な事情とは？(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8cd5a53f31211ed1350ef6cbfe536a60fe1cb3c3?source=rss" target="_blank" rel="noopener">揺らぐ「対外資産の保全性」　日本企業に必要な「守り」と「攻め」(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 06:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6f88822cda51eb72a4b6e6e573d5dd714b97f54c?source=rss" target="_blank" rel="noopener">「AIは核を凌駕する抑止力になる」韓国が加速させる国防改革、地上兵器展が見せた軍の未来像(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1e6d6b13fd1300df5a7691c2cb6b6d2e988c17eb?source=rss" target="_blank" rel="noopener">「政治的に安定した国」ドイツに揺らぎ…初のAfD州首相誕生で高まる市民の不安、企業誘致や投資への影響も(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/aa31b1f4604e0c4e97971a28e65afe7151df01fe?source=rss" target="_blank" rel="noopener">欧州の抑止力が機能しないロシアの「シャドウ・ウォー（影の戦争）」激化へ…NATOに求められる新たなアプローチ、有志連合での防衛も(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0a64f38e9757398a4e692f5397ca84f7c4e61116?source=rss" target="_blank" rel="noopener">自衛隊員死亡の情報連絡、小泉防衛相への不十分な報告以上に深刻な現状…防衛省の組織立て直しに必要なこと(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/93656b483032bec38cbdd5349e320e6136f24bb4?source=rss" target="_blank" rel="noopener">「21世紀型」子どものネットいじめ、医師の診断書で救える！動かすべきは学校だけじゃない(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ea397e3706063a8aba7486fe885e2bdb39f310bb?source=rss" target="_blank" rel="noopener">台湾が「脱原発」を撤廃へ…国民投票でも60％以上が原発再開を支持、「台湾有事」との大きな関係、日本は東南アジアの原発推進を牽引できるか？(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3d9e5fdced19e61122e630e45d32f8d497d913f9?source=rss" target="_blank" rel="noopener">在宅か出勤か？研究者でも分かれる見解…AI導入で複雑化するアメリカ労使の駆け引き、私たちに今、問われていること(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/75ca4c1e0a345671d06e15473f7b61cb6c8fe8f7?source=rss" target="_blank" rel="noopener">日本の防衛力を抜本的に強化し「米国のいるアジア」の持続を(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/adc481a401eea21d8c7d8fb0ad4dac23ef01c72f?source=rss" target="_blank" rel="noopener">イラクが石油をめぐって揺れているーー汚職か、自治権の行使か(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cedbc47f0db83e09a6450953fc622740795df46a?source=rss" target="_blank" rel="noopener">風景画で地域おこしはできるのか？〝よそ者〟だからこそ見出す魅力、カギは「見える化」と「地域還元」(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-20 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/191113b87ca4bc6c6339afae23e859e804d34b73?source=rss" target="_blank" rel="noopener">＜年末年始に読みたい本＞AI全盛時代、改めて日本の思想を辿る書籍５選(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-20 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/03f72a1bf051c4c675b81864d03ca3ff1f0a2ab7?source=rss" target="_blank" rel="noopener">カザフ族の女性から見えてきた中国共産党の少数民族支配(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-20 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/998e1ca614211e187fcec512623242725af3fa36?source=rss" target="_blank" rel="noopener">【写真で読む旧海軍の歴史】呉・江田島に受け継がれる当時の面影(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1c7f064ae6aab60ea65897ad49c00e1d1a8d1464?source=rss" target="_blank" rel="noopener">金利上昇の終焉で問われる金融機関、AIセキュリティ、などの課題に対応(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/12ad3f5f884d62369b3e13a2fb224df5c68689c4?source=rss" target="_blank" rel="noopener">物価高と円安が国内観光活性化のチャンスに！まだまだ掘り起こせる帰省客の需要、インバウンドが好調だからこそ、できること(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6d36a188c99dccd1e81a9c2521fd29817e4e1516?source=rss" target="_blank" rel="noopener">フランス暴動騒ぎでの「犯人捜し」…「民族、人種、宗教」を政治的タブーとする３つの背景、大統領候補の立ち位置は？(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/90deb4d7fe19cfed2c4335bcf72c7805736e5646?source=rss" target="_blank" rel="noopener">ローソンのインド出店は成功するのか？撤退したセブン‐イレブンが残した〝手がかり〟インドにまだない選択肢をつくれるか…(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c6d80bae4826307d0860d9a1d8a843760a4ba563?source=rss" target="_blank" rel="noopener">変革期を迎える国際秩序 「米中対立」激化の世界に備えよ　(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/55917c8e8cf171bdcc074dd6a20ab9446bb74a6a?source=rss" target="_blank" rel="noopener">AIエージェント全盛時代に「AIが勝手にやりました」で企業はすまされるのか？AIが引き起こす問題にどれだけ責任を持つのか(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 12:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ba7729e4244784c73d2a2b7fc5ef7da703ad8cee?source=rss" target="_blank" rel="noopener">英国とEUは何を合意したのか？「Brexit」の見直し議論が進む中で注目される協議の現在地(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b916108e2b076d8c9708b45b957153c991831bc5?source=rss" target="_blank" rel="noopener">シリコンバレーに「答え」は半分、日本企業に必要なのは「動くこと」(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dec74803b4c64387324bd40e01d7858a5bbdebc0?source=rss" target="_blank" rel="noopener">専業主婦世帯を狙い撃ちにする健康保険料改革、現役世代の負担は変わらず、深刻化する分断…高齢者への医療費負担は積み上がるばかり(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/25757a16884b857495effbdeaa1fd76e0730d989?source=rss" target="_blank" rel="noopener">ロシアに拘束された北海道新聞・今井記者は何を伝えてきたのか？救出に向けて私たち日本人がすべきこと～「記者である証」を伝え続ける～(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a0b971e9995cb89f921d258cf3ea432582c41f31?source=rss" target="_blank" rel="noopener">繰り返されるフーシ派のサウジアラビア攻撃、石油供給は大丈夫か？サウジ側の対策の実情(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/aee6503ff2d0a228e00022c8b987994f519fee0c?source=rss" target="_blank" rel="noopener">イラン戦争は「凍結状態」…終わらせられないアメリカとイラン、石油価格の行方は？(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d7a912d21dd4046cf8cbf1622b27c08b5e98a051?source=rss" target="_blank" rel="noopener">東京都の税収を地方へさらに配分するのは適切なのか？「偏在是正」に必要なこと(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/28c2034989b875df5fa56951772173b329800188?source=rss" target="_blank" rel="noopener">FBI長官の予告なしロシア訪問は米ロ接近の象徴？これまでの訪ロと異なる背景(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0b30ff4206e203bba253bf20f1a028ee2a114ba1?source=rss" target="_blank" rel="noopener">『わが子のこころの見守りかた』の筆者が大人に伝えたいこと…精神科医は子どもを「子ども」として診ない、発達障害やいじめ、不登校の問題に大人はどう向き合えばよいのか？(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/04a861b480330f3aaa187716df516cac117cd893?source=rss" target="_blank" rel="noopener">米中ロの〝見せかけ〟会談の裏で進む地政学上の脅威とは？着実に深化している中国・ロシア・イラン・北朝鮮の協力関係(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/239295d3a165a04f321fb5200bee7b2f8c4958ec?source=rss" target="_blank" rel="noopener">ますます踏み込むビル・ゲイツ、警鐘鳴らす「AIのリスク」、アメリカで進む「キルスイッチ」導入の現状と限界(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5ac7d707b0343e435dbcd5e42797859bfb6495c2?source=rss" target="_blank" rel="noopener">中国の中南米「実物資産」取得による世界経済支配という野望…資源を資本にし、国際ルール構築の足掛かりに(Wedge（ウェッジ）)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 05:00</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

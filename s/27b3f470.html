@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-26 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">西日本新聞</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/nishinp/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5034e6c5f94e4f7aa68656abc1bff7320acdc4a2?source=rss" target="_blank" rel="noopener">証明写真を『自宅で印刷」⇒「なんじゃこりゃー！」まさかの仕上がりに娘も爆笑「例の修復画」「もはや原形を留めてない」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 23:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e8960216755672ef39080a20a87bd732830684fb?source=rss" target="_blank" rel="noopener">霧の濃い、雨上がりの武蔵小杉 ⇒ 高層階から見ると……「雲の上に住んでるみたい」幻想的な景色に驚き(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 23:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3d840d9a7dbd1e2b5e07b4f166339ace90993099?source=rss" target="_blank" rel="noopener">30数年使った懐かしの『受話器付きインターホン』⇒ ついに交換……〝胸が熱くなる〟新旧比較写真に「うちもまだ使ってます」との声も(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 23:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a8d577054af75edb31cee4c0092be6129365d119?source=rss" target="_blank" rel="noopener">「これが1番可愛い！」 100均ジェルを使った〝来年の干支〟ひつじのセルフネイル「気軽に挑戦してほしい」と作り方も紹介予定(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 23:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/61b49531299f31c65a35ba5c89bb83fad8b0305d?source=rss" target="_blank" rel="noopener">「まんま君の名は。」和歌山の夜空に 現れた『まばゆい流星』⇒ まさに〝奇跡の瞬間〟ふたご座流星群の光景に「鳥肌が立った」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 23:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d9b597ef632e387e3c82a11220a4070ae2249d8e?source=rss" target="_blank" rel="noopener">富士山頂で撮影された〝昇り龍〟⇒ 「これは本物だ!! 鳥肌が立った!!」神々しい姿に絶賛の声「初めて見ました」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 23:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/976eb3a969069ff1b25bc5f7a69f1bc122491ec0?source=rss" target="_blank" rel="noopener">「捨ててる人が結構いる」鮮魚店で見つけた〝300円のお宝〟⇒ 年に数回出会える『激レア食材』に「あの濃厚な味わいが…」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 23:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/41386b84c4f0a52d5d72fd036bfd7dbd026de87b?source=rss" target="_blank" rel="noopener">メルカリの梱包袋に入り込んだ猫 ⇒ 頑なに出ようとせず…〝もはや商品〟可愛らしい姿に「すぐに購入します」「たのむ、発送してくれ」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 23:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/64e96ac1754bda3195827ab7ce5090a3786dd8b2?source=rss" target="_blank" rel="noopener">『もののけ姫』のシシ神みたい 大雪山で遭遇した〝神々しい〟野生動物の姿に驚きの声続出「凛とした、媚びない佇まい」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 23:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/665341ef2d1acd2b032c97f431830521ebfac7d2?source=rss" target="_blank" rel="noopener">「これ新幹線じゃないの？」九州以外の人にはそう見える？〝流線形の車両〟に「ICEかと思った」「新幹線の原型」などの声(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 23:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d6c1f95a9b0affc55f5f2012f62b0163bb7c22d8?source=rss" target="_blank" rel="noopener">西九州新幹線の環境アセス費が27年度予算案に　新鳥栖－武雄温泉で約2.4億円(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 16:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bab8996573f277c5fdd0c5d1f223859a6ca77ac0?source=rss" target="_blank" rel="noopener">福岡市が共産党市議団に職員104人分の「しんぶん赤旗」解約申し入れ(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 12:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7da1ec6392ef576abf43fca2f05b831576ee4f92?source=rss" target="_blank" rel="noopener">生徒の4分の1平成筑豊鉄道利用の田川高　バス転換合意に「通学が厳しくなる」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 12:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2196e7c2ba01eefbaf5833f59706d99e5c74e0d8?source=rss" target="_blank" rel="noopener">くまモン、ワンピース…Tシャツで熊本応援　ミスターマックスとユニクロ(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 12:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/723313a59f43e14017549d4568adf8c85fe09929?source=rss" target="_blank" rel="noopener">岩崎弥太郎命名の「長崎造船所」名称廃止へ　三菱重工が組織改編(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 12:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b008991851b96e17976442304f0be1db2eba06ba?source=rss" target="_blank" rel="noopener">【速報】福岡県議会海外活動受託のJTBに井林国交相「旅行業法に基づき対応とる」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 11:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4324d420dd7c5ab0071db4f03a76c7760d598830?source=rss" target="_blank" rel="noopener">佐賀・嬉野市で民家全焼(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 09:38</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e3f05eb5f7bd5f1864d594fd41ebeb4c172ecc2f?source=rss" target="_blank" rel="noopener">暴行容疑で逮捕の福岡拘置所の刑務官を不起訴処分　佐賀地検(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 09:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2521de6195898d8dd5d4afc9177d0882c5d9d34b?source=rss" target="_blank" rel="noopener">交際相手への暴行容疑で逮捕の騎手　佐賀地検が不起訴処分(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 09:34</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/90c2ff5c40870e81e0040f641b859d4972537dfd?source=rss" target="_blank" rel="noopener">【社説】税制改正大綱　「財源なき減税」は無責任(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 09:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c8f983a9f953fd08e0decbb3242e0695cfb5d39a?source=rss" target="_blank" rel="noopener">『自宅コンビニラック』が〝神アイテム〟と話題に ⇒ 導入後の光景に反響続々「とても便利そう」「パンパンにしたい！(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 23:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/946b1851459e3996ff188e9e22349c0e1b66a35c?source=rss" target="_blank" rel="noopener">ペットショップから迎えたハムスター ⇒ 6日後……まさかの〝異変〟に夫婦で大パニック 驚きの光景に「そりゃあびっくりする」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 23:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cd52faad1ff07da60b9406af977c474de148caa1?source=rss" target="_blank" rel="noopener">大掃除中に発見した『金券』⇒ 子ども「何これ？ 紙なん？」発行終了から20年以上、デザインを懐かしむ声も(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 23:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e090af40fc0227b0a88ebf7ceec8f618958151fc?source=rss" target="_blank" rel="noopener">「まだ使ってる人いるのかな？」 母から受け継いだ『古いピーラー』⇒ 見たことある？何十年たっても現役の姿に「実家にある」と懐かしむ声が続々(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 23:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/52bf2701fb1a3c68de16e8aa0162839554d3399b?source=rss" target="_blank" rel="noopener">北海道の自宅・裏玄関に残された『見慣れない謎の足跡』 ⇒ 5本指の正体をめぐり推測続々「尻尾がシマシマのあいつですかね？」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 23:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cefa1b479830db2e4aa3ca78d8382826e1633025?source=rss" target="_blank" rel="noopener">突然「パンッッッ！！！」使用済みボタン電池が〝破裂〟⇒ 状態をよく見ると…衝撃の体験に、取り扱いの注意喚起広まる(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 23:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f222e6788b462703be5c1d19a51079c668672897?source=rss" target="_blank" rel="noopener">我が子の『体温計測』⇒「あ、これダメなやつ」ママならわかる〝確定演出〟に共感続々「今日は諦めようになります」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 23:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/57fbf9b1d89236383d141e9db1a21cd595930656?source=rss" target="_blank" rel="noopener">大分銘菓「ざびえる」の箱〝フェルト長の高級感〟が捨てられない… ⇒ 使い道を尋ねると…意外な活用案が続々(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 23:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f42737eb2846137ba550ea9815a493022266fe43?source=rss" target="_blank" rel="noopener">41歳主婦「化粧ポーチは持ち歩かない」⇒ 一体なぜ？ダイソーのアイテムで〝神収納〟「真似します」の声が続出(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 23:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c9b011ae52b42a30163af781602c4f7ebe8ba1b3?source=rss" target="_blank" rel="noopener">「こんな西鉄バス乗ったことない」〝異次元〟の『クリスマスの仕様』1台のみの特別車両に驚き　乗務員が10年以上続ける 　24日まで(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 23:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/90074cd06c383297a39b489272b59e19a3cb13e5?source=rss" target="_blank" rel="noopener">「首相隠しの改革には応じられない」野党が反発　自民、首相の国会出席を原則限定する衆院改革提言を公表(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 20:34</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/76b6e760ed4a8fb5f53bd5ff95a13527ea6d9d7a?source=rss" target="_blank" rel="noopener">「及第点ぐらいはいただいてもいい」と藤田・維新代表　「譲りすぎだ」と内部不満、定数削減・安保で妥協続き(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 17:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c9c72a8fc5d9f816282321a761c93c1d0c2ab8c8?source=rss" target="_blank" rel="noopener">「県議会問題がなければ定数増の世界線も」　人口増加率　政令市トップの福岡市議会が1増1減で定数維持(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 16:34</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e99e032fbc2dfa67e1f0a46cb1f4f11b418543bd?source=rss" target="_blank" rel="noopener">長崎空港の国際線利用者、九州最少打開へ　殉教地巡りに富裕層向けコース…インバウンド誘致に力(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 13:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/14ea14f1fbb68f557e60e071554572e9592bb6a9?source=rss" target="_blank" rel="noopener">工業高校生に熱視線、求人倍率35倍超　半導体産業集積の九州で特に過熱(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 13:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b1b4f2f544e9b10a79f8758f4efd2863d8965439?source=rss" target="_blank" rel="noopener">官邸と自民党、垣間見えたちぐはぐさ　臨時国会閉幕…高市政権綱渡りの80日(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 12:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4a579f9d81f247f717ee1ed6ad553ba9e391ce6b?source=rss" target="_blank" rel="noopener">「住民として恥ずかしい」福岡県議辞職の松尾氏、地元から相次ぐ批判　7期の実績評価する見方も(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 12:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b75c394b829f9ff714809ea80f47ae2f3384da81?source=rss" target="_blank" rel="noopener">借金返済の肩代わり要求　熊本・玉名市の道仁会系組幹部に中止命令(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 10:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/099d24f0df459dae2cd87c50a95d0307543de335?source=rss" target="_blank" rel="noopener">長崎・川棚町の民家火災　遺体は住人の家族3人(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 10:14</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/277756524fddbb4741ebce9b27177382934e747a?source=rss" target="_blank" rel="noopener">長崎・時津署が詐欺などの疑いで男女2人を逮捕(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 10:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/be719585c5e4bd4dad069143ef41ee77ec598e84?source=rss" target="_blank" rel="noopener">長崎・佐世保市の70代女性が特殊詐欺で400万円被害(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 10:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e057e91272ceb41fddeb9c9a1fae97bfa9cedd7a?source=rss" target="_blank" rel="noopener">【社説】定数削減成立　民意を切り捨てる愚行だ(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 09:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/686fc14c0b2cba273ba3d02ecde5f6d5bd3c03e0?source=rss" target="_blank" rel="noopener">「ノリ漁の希望になる」バングラデシュ人教授らの研究に賞賛と期待　特に着目された独自開発の栄養塩(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 06:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/111c8e8cb6e800e9dc4f6c56f69a9f570098c5ec?source=rss" target="_blank" rel="noopener">孫から届いたクリスマスカード ⇒ 祖父が返した〝手描きの絵はがき〟に「なんとも素敵。わたしも欲しいくらいです」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 23:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/39bd05114f4ba126563c5632fec1bcecc1c29a99?source=rss" target="_blank" rel="noopener">「Amazonの段ボールに詰まった茶色い紙、何かに使えない？」身近な質問が264万回表示の反響 寄せられた活用法に投稿者も驚き(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 23:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f0eb62f0ab78cc06a81b705a63bdcb89002c3b22?source=rss" target="_blank" rel="noopener">「人生1周目　息子、影と出会う」⇒〝大人は驚く〟ほほえましい姿に「全部かわいい」「これぞ育児の醍醐味！」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 23:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/69bf331f1ef2107964ef0c6330d06ddb7e28c148?source=rss" target="_blank" rel="noopener">店員「え！？これを包むのですか？」と困惑…… 息子が選んだX&#39;masプレゼントに母も「本当にこれでいいの！？」(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 23:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8d5d64040bb82ccdc547b7f998fd94a7990baf9d?source=rss" target="_blank" rel="noopener">「これが38歳女の握力です」筋トレなし〝驚異の数値〟「すごすぎる」「フィジギフ」など驚きの声が続々(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 23:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/70ce8f9ad0e42a346f370e40ee3ff4d336384718?source=rss" target="_blank" rel="noopener">小学1年生が描いた『馬の絵』⇒ 1時間で描きなおすと…〝何が起きた！？〟成長ぶりに「覚醒してしまった」「これで1年生…だと…？」驚く人続々(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 23:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5d9d274fc6999a4768f19d3d7f2fa283ce8a030c?source=rss" target="_blank" rel="noopener">部屋に置いていた『観葉植物』⇒まさかの〝レタス化〟に「うちのも一部こうなってました…」復活を期待する声も(西日本新聞me)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 23:10</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

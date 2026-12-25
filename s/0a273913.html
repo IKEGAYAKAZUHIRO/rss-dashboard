@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-26 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">ちばとぴ！ニュース</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/chibach/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5e9accace1b9f1b8701a35fa5244b26ff6251e2e?source=rss" target="_blank" rel="noopener">ららぽーと柏の葉にバタースイーツ「Butters」期間限定出店　お年賀熨斗やギフトボックスも(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d373ced4dc831109937055664079fddf635aa7a4?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK２０２６　１０月６日　サブロー監督「私たちの物語はまだまだ始まったばかり」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 12:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a386930a679fb34e8f1512ebf39292c1d4a22fba?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK２０２６　１０月４日　サブロー監督「山口は自信が一番だと思う」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 16:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/878a9360229352fcfab7ff98734e6c4823cab180?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　10月3日　サブロー監督「胸に飛び込んできても　ええで」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 13:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/afb6dd96dfcad312f068f2cd83bef0670a878710?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　9月25日　サブロー監督「西川が打ってくれた」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 19:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/53d504b271c836cb46199c55078ca7ed78c208b8?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　9月26日　サブロー監督「これが以心伝心というやつや」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 19:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1732b0e85f4667dab322ac4e1dedeaf20ac2efa4?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　9月29日　サブロー監督「2本でチャラやな」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bdb81195b0dfc84e37964bd068f5772bbac7f3c1?source=rss" target="_blank" rel="noopener">シェラトンでいちごスイーツ・ベーカリー全15種　抹茶やチョコ、ティラミスなど月替わりで登場(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 18:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e3d51a6c9d044f8c62b7cd285d5ed56c8fba2c70?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　9月15日　サブロー監督「初めてここで打ち勝った」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 12:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/20f672e64c798e69b6418cc668d9fd80fd580571?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　9月10日　サブロー監督「佐藤都志也はもっと長打を打てる」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 12:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/43312e420b5e8e27bbf3a69f7aa8e31b64c09eb1?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　9月9日　サブロー監督「寺地らしい打撃」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 12:48</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7455b6de11d36215b885940c87e1451d27be997b?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　9月8日　サブロー監督「泥臭い野球がウチの野球」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 19:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f4c4c25d6b91c1db33fab80229c3ee2b66de276a?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　9月9日　サブロー監督「寺地らしい打撃」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 19:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d28236748fcf121315faec1a5f11ca4d33066568?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　9月10日　サブロー監督「佐藤都志也はもっと長打を打てる」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 19:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8c1faa30064af105e55380631577504e3c8b6a79?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　9月15日　サブロー監督「初めてここで打ち勝った」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 19:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a93523145287c6a912171815ca64671131cee86f?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　9月25日　サブロー監督「西川が打ってくれた」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 19:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1860b80d4427e8aac58ace91f5bd0ecf0347eaae?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　8月23日　サブロー監督「勝つことが成長につながる」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 12:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/df67fa02fde1c29dba927b25b81ddb1663712591?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　9月1日　サブロー監督「痺れる試合」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 12:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/aaf0647b2950f7c30b819ac8c0837e76bad689fc?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　9月6日(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 12:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a8138a2a16746676be42a72fa16c2fbb39f6f083?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　8月26日　サブロー監督「代打山本は一か八かだった」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c5f428cb2a4c3e0617994525552a65b260c98128?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　8月21日　サブロー監督「山口はもっともっと打つ」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 09:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b2211ece1ef6676b8342fd840e832e4f12cd0d59?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　8月13日　サブロー監督「田中晴也は課題をすべてクリアしていた」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 09:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5049d3e94283bb93a131910f71cebfebb4de5c62?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　8月9日　サブロー監督「小川を7番に入れたことがポイント」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 09:49</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e733b20160011d36639380d012818ae2ec299b3a?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　8月8日　サブロー監督「勝ったけど反省材料がある」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 09:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1dff3263f96dc4fe72803cc525caa2f815dde858?source=rss" target="_blank" rel="noopener">千葉県初「喪服レスキュー」船橋店がオープン　24時間営業の無人レンタル店(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 20:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4386c4ac55cca868de1b8e2cf6da60ab30946d2c?source=rss" target="_blank" rel="noopener">韓国発「YOAJUNG」が舞浜イクスピアリに期間限定出店　いちごの冬限定フローズンヨーグルト2種(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 18:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b78cf33782d6a69ee5d225295863f24c01046750?source=rss" target="_blank" rel="noopener">成田山表参道に揚げサンド専門店「Age.3」12月25日オープン　限定「黄金の黒ごま団子」も(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 18:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a1d9c60fdb56e75d609d0a77ee18bbfd394dc3c3?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　8月5日　サブロー監督「悪い流れの中で小川が突破口を開いた」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 19:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/16410719ddd7e9ecff6e472b149d17b1683be415?source=rss" target="_blank" rel="noopener">「豆大福の木村屋」に冬限定の和菓子が登場！　香ばしい新商品「焼き大福」も（千葉中央区）(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 12:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ed60ae9cf4ebe608c647eb0d5a6e617a8f6e1518?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　8月4日　サブロー監督「ボクもちょっとウルッときた」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 20:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c9148d77f427ed8cfcbaeb1df928cc2e08840b6c?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　8月1日　サブロー監督「みんな悔しさをバネにやってくれた」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 17:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cf0823a7efd788fa42473754daefd053d3f51ae8?source=rss" target="_blank" rel="noopener">京都北白川ラーメン魁力屋が千葉市稲毛区に「穴川店」オープン　京都背脂醤油ラーメンが期間限定で割引(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 12:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0cca20ef6c9bc3461f09930dfff428deeb3aaee7?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　7月26日　サブロー監督「ピンチで益田投入のプランだった」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 19:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7fba80aab516f3ea18aaee2158f0aaa3a675753b?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　7月22日　サブロー監督「打つべき人が打つべき場所で打った」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 12:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b1cbcb2e01264a9b018e06a7cfd7846485c1330f?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　7月16日　サブロー監督「打つのは安田しかいないと思った」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 21:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cd74875d5c28f534b6c495c717c7e0a80eaafae9?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　7月10日　サブロー監督「あそこは益田に賭けた」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 19:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ba2eed634fbecc1b7ad7563b13177706a42ee955?source=rss" target="_blank" rel="noopener">千葉県初出店！そごう千葉店にカフェ「ラ・プティ・メルスリー」　限定ケーキや生パスタも(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1e36b9f108d3c1766f4c03d0e52ca1117b645149?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　7月7日　サブロー監督「フルカウントから見事なスイング」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 16:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0ea2bf6e241ed83ad51fee2ab94593c07fd1d715?source=rss" target="_blank" rel="noopener">ホテルニューオータニ幕張で「いちごのサンドウィッチ」　果肉ととろけるクリームをぜいたくに(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-06 18:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/395a25b541621e1d33e1d038260b8ce966cc8c1d?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　7月1日　サブロー監督「今日はちょっとボクが助けられた」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 12:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c943ef6dfc456f926711b5d9d2ad42c0f1d5b5ae?source=rss" target="_blank" rel="noopener">「まるで家具のテトリス」「まだ一個いける！」　ビッグウッド稲毛店で家具の詰め放題　12月11日開催(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 19:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/58cbabda17e372862f9bcf5081f98138a3c6caea?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　6月30日　サブロー監督「理想の形」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 12:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9f81fabd17eeac43b85f8a0c4276409831eaf511?source=rss" target="_blank" rel="noopener">冬のグルメも登場　「クリスマスマーケット2026 in 千葉」開催　12月11日から千葉市中央公園(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 12:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2267704f348f7be6bbb1328bdaf29932fc69eda3?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　6月21日　サブロー監督「山口は30本打ってもおかしくない」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 19:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9a95d4831ba0e0d733c7eff4cdee46a4414928bc?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　6月19日　サブロー監督「スタンド一体の応援が力になった」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 12:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6507b8204129ea32cb7cebad6d88537d9bc22d82?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　6月14日　サブロー監督「全員　真っ直ぐをねらえ」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 19:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/81eedddb1473bc1de790ffebbf924e67a3ad3801?source=rss" target="_blank" rel="noopener">千葉県初出店！国際大会2度優勝のパエリア専門店「ミゲルフアニ」　ららぽーとTOKYO-BAYに登場(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 18:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/829c235fda29eef2d0898e084c4a5a91bf232648?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　6月12日　サブロー監督「山本が打ってボクも嬉しい」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 16:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a5e2f8f2de007eb41648bfc32346959d27f1166d?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　6月11日　サブロー監督「今日勝てたのはすごく大きい」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 19:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ed2cc325acf2c99a84c3d8b8906650f281b298ef?source=rss" target="_blank" rel="noopener">マリーンズPLAYBACK2026　6月9日　サブロー監督「粘り勝ちだと思う」(ちばとぴ！ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 19:01</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

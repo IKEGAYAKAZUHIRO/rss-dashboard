@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-26 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">宇部日報</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/ubenippo/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c78832aeb667a455c5101975ac2098deb4bfac8e?source=rss" target="_blank" rel="noopener">１年間の感謝込め大掃除　高泊交流センター利用の学習クラブ、スポ少団員ら【山陽小野田】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 13:33</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2bd70d9f823ea5d716cb6ee85adbfb19bd4abe48?source=rss" target="_blank" rel="noopener">道の駅きららあじすのレストランが閉店、空調直らず業者が半年で撤退【山口】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 13:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e47865196042024b32a2f83f31314dd4480a6b20?source=rss" target="_blank" rel="noopener">８０歳代女性、警官かたる特殊詐欺で１３５０万円の被害【宇部】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 13:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/10221442b77a6c217488bca4ba72201597bb4d59?source=rss" target="_blank" rel="noopener">交通事業経営の在り方審議　利用者や運賃見直しを市長に答申【宇部】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 13:28</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dca0b7c1c133e9a672f742e415bea63d9860abe3?source=rss" target="_blank" rel="noopener">県がカスハラ対策に電話録音装置約４００台を導入【山口】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 13:27</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/978a5dd034ce65eadd06c9ee13f7a38383a62052?source=rss" target="_blank" rel="noopener">宇部空港に受験生応援の特大絵馬　慶進高３年生が掛け初め【宇部】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 13:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/384a8dab5a9712b98ba398ee66d81fc9dd8eba91?source=rss" target="_blank" rel="noopener">日高さんが縄跳び連続７重跳びを達成、ギネス世界記録を市長に報告【山口】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 13:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d6d108ab549fac58d74b41b70c7ef74adad2069e?source=rss" target="_blank" rel="noopener">利便性向上へ 最終案承認　美祢線沿線公共交通協が会合【山陽小野田】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 13:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7969ddad266f5bbf5f1e74d4d09f0e6fb5b1e64d?source=rss" target="_blank" rel="noopener">今年の１０大ニュース　ゼロカーボンシティ宣言やＬＡＢＶプロジェクト大臣賞【山陽小野田】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 13:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/26b3ad41d51697fc4c7a25eb5e83ccba3f2c6119?source=rss" target="_blank" rel="noopener">半導体産業強化へ連携　山大、県産技センター、産総研が市内に拠点【宇部】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 14:34</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c547d9025a5df66494c99b0b671eddb70c56c625?source=rss" target="_blank" rel="noopener">厚狭明進高１年生の探究活動成果　地域の魅力や課題の解決策発表【山陽小野田】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 14:33</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b6550dcacc29bcfe248f0fa8da1573b2ae37d128?source=rss" target="_blank" rel="noopener">文化振興でまちの活性化を　審議会が第４次ビジョン改定案を市長に答申【宇部】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 14:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2fa62ea47398b9110cdd5c98a49af552da6e8585?source=rss" target="_blank" rel="noopener">新庁舎で初の消防訓練　避難経路や誘導、消火手順を確認【宇部】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 14:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/78010ee2180f63d5dc4fdfd889c522b3e135e415?source=rss" target="_blank" rel="noopener">きょう「冬至」寒造り最盛　永山本家酒造場でもろみの仕込み続く【宇部】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 14:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c9ed7cb2e3825ed2d8fc4e7efc4602bb236b0909?source=rss" target="_blank" rel="noopener">次世代のエネルギーインフラに貢献　水素サプライチェーンの実証事業スタート【山陽小野田】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 14:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0f872239ed7f5bf35803d3e867d8964b9dfc2510?source=rss" target="_blank" rel="noopener">一年の邪気払いと癒やしを、狐の足あとでユズ足湯【山口】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 14:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/522ff7c855b6afecf148b411beae491fa593cada?source=rss" target="_blank" rel="noopener">火災ゼロへ気持ち引き締め　市消防団の年末特別警戒出発式【山陽小野田】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 14:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/441064ecea3ff45528a2bc30de0e795b24d0d03d?source=rss" target="_blank" rel="noopener">第九「歓喜の歌」でハッピーエンド　市民の歌声と歓声響く【宇部】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 14:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c9f069ce807bea89fe0f12e3021be3de707e9d71?source=rss" target="_blank" rel="noopener">市民意識調査、過去５年間で最高の約９割が「住みやすい」【宇部】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 14:38</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/51d2f8acf41cd40fa3083cf813d9cd7d5417b081?source=rss" target="_blank" rel="noopener">サステナトレセンプロジェクト　児童と選手が花の苗植え　市、レノファ、小野田小の連携企画【山陽小野田】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 14:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1708b0643e3c63f137f36adc966731d5fa9b5fd3?source=rss" target="_blank" rel="noopener">大花壇とドームをライトアップ、２７日まできらら博記念公園【山口】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 14:29</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9c3817893f3125b4e588d4f7acef4f7b863e799c?source=rss" target="_blank" rel="noopener">転倒予防法を分かりすく　理大生対象の啓発ポスター表彰式【山陽小野田】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0eb1af755383fb022e37eb00848ba33235b08e16?source=rss" target="_blank" rel="noopener">若者目線でのＰＲ動画公開、１９日に最終発表会、市が大学生、専門学校生と連携【山口】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/380f215c0537f36525da0893f74fd5cac1bb13b0?source=rss" target="_blank" rel="noopener">市庁舎が日本デザイン振興会の「グッドデザイン賞」受賞　まちづくりの核として評価【宇部】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3e6045eba8468837c6700285d6c84001fbd8975c?source=rss" target="_blank" rel="noopener">来年１月２２日と２月１９日「まちエヴァ」スペシャルツアー　ラッピングバスで見どころ巡る【宇部】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 14:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e27d6230a579db7b704798761f56015db6ba9759?source=rss" target="_blank" rel="noopener">レノファと理大が連携　選手に特別メニューの夕食　コンディションの維持、向上へ【山陽小野田】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 14:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0219dde07c05f406b4add5f454e29e0283d852f0?source=rss" target="_blank" rel="noopener">飲酒運転しない、させない　宇部署が繁華街の飲食店巡り協力呼び掛け【宇部】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 14:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/de2c707f61c4821945b15854417ab67eb73254ed?source=rss" target="_blank" rel="noopener">２日間で生徒２９００人が参加、中・高生対象に職業体験イベント【山口】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 14:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/65fd91b80e85c06ad3f4efb5a86f4a983593e23b?source=rss" target="_blank" rel="noopener">８位入賞で昨年のリベンジ、西京女子が全国高校駅伝へ市長に意気込み【山口】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 12:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e93b3720c8407073fb533b43d890086b358131d8?source=rss" target="_blank" rel="noopener">来年６月５日開館、ときわスクエアに「スタバ」出店【宇部】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 12:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f79834cad91a214a3fd6172a5729398d35b02072?source=rss" target="_blank" rel="noopener">埴生小４年生がシイタケの駒打ち【山陽小野田】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 12:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0cf5c862401a9f0e5c917a908c2ce460748c1653?source=rss" target="_blank" rel="noopener">パッツファイブがチーム初のイヤーブック【宇部】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 12:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c13f160d12b83368673096bc2682075d0b3a3f79?source=rss" target="_blank" rel="noopener">心込め保護者をおもてなし、厚狭高３年生が調理、高泊小６年生が配膳【山陽小野田】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 12:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/316ae0a8ebd96c6e89b2dbb89cfbb82a280b7fb4?source=rss" target="_blank" rel="noopener">小児のオンライン診療専用窓口　宇部と山陽小野田市が共同で実証事業【宇部】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 12:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/496337158a568312fba69fda0fbb1b749602e06d?source=rss" target="_blank" rel="noopener">共生社会の実現目指し８０人が参加、小郡で心をつなぐ市人権講演会【山口】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 14:14</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/768e38f0c58313402537c68c5ec4bcea645bd083?source=rss" target="_blank" rel="noopener">やまぐち総文へ、きらら博公園のベンチ彩る　県内８高校の美術部員【宇部】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 14:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2effb10cf0c523a20b23d4b493dec65ed01541c6?source=rss" target="_blank" rel="noopener">【速報】レノファ山口ＦＣ、高知に競り勝って２位浮上、２０２６年を３連勝で締めくくる(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-13 16:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/05a827c28c9112926989c3370fcebea4a45e2911?source=rss" target="_blank" rel="noopener">埴生の旧杉岡旅館でお楽しみマルシェ　児童・生徒がおもてなし【山陽小野田】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 12:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8fc32a102b657adaa390b3d445910da70e96bfe8?source=rss" target="_blank" rel="noopener">「もう一つの奇兵隊」を学ぼう、十朋亭維新館で２１日まで企画展【山口】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 12:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/70e0889c5cae88e83945cd864435c71df0966501?source=rss" target="_blank" rel="noopener">慣れた道も油断大敵　宇部署が死亡事故受け東本町で講習会【宇部】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 12:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d47208e1a045e669029007b95dc2c77f1b169e7f?source=rss" target="_blank" rel="noopener">市議会一般質問　恒松議員　時間外時間短縮を効果期待　開庁時間短縮を検討【山陽小野田】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 15:38</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/60e493c3f5b4f6ef86821d86e17226a9246dc91d?source=rss" target="_blank" rel="noopener">１２月市議会一般質問　恒松恵子議員（創政会）【山陽小野田】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 13:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a7f11fcc399ce9ed52e7211e554e8a8e68bb9d01?source=rss" target="_blank" rel="noopener">次代継承は市民の使命　記念会館保存活用検討委が市長に答申【宇部】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 13:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/45d243463626c1c36f86288b4d75dc22aee50ab5?source=rss" target="_blank" rel="noopener">阿東地域の小・中学校３校で特産「あとう和牛」を使った給食　地元の恵みをかみしめる【山口】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 13:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7c849a2253a9e6bc848986404a80c4b65a6cc87c?source=rss" target="_blank" rel="noopener">市議会一般質問　北永議員　市が発行の冊子「認知症ケアパス」 周知へ2次元コード化視野【山陽小野田】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 13:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/343e662eae45815304a1d68bd7eaafb1c4d37ca2?source=rss" target="_blank" rel="noopener">出征旗に児童１０４人の署名　故伊藤さん宅（厚南妻崎開作）で戦時下の遺品発見【宇部】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 13:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/60706ffe57e26f0b42797de820dbb8cf37ff2732?source=rss" target="_blank" rel="noopener">【速報】レノファ山口ＦＣ、熊本に勝って、みらスタ最終戦を白星で飾る(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 19:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2d4e951eaf3c8497e8cde29a5bd10688127fadcb?source=rss" target="_blank" rel="noopener">市議会一般質問　伊場議員　DMMが山陽オート運営へ　時代に即した事業に期待【山陽小野田】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 13:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3959b06c0b8144d048234b37d20f6e3674a04139?source=rss" target="_blank" rel="noopener">飼い主のいない猫減少へ避妊・去勢費用を補助　補正予算に１００万円の増額盛り込む【宇部】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 13:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7aa45b642a156053bdd6c66f0ae1707daf09efee?source=rss" target="_blank" rel="noopener">冬空に淡いピンク咲く　東岐波丸尾原でヒマラヤザクラ見頃【宇部】(宇部日報)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 12:13</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

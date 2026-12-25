@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-26 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">函館新聞デジタル</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/hakoshin/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d29d41e2fe8523ab95071e4c6ad927a8eb07d9bb?source=rss" target="_blank" rel="noopener">聖夜に市民ら祈り　函館ハリストス正教会で市民クリスマス(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 10:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/981cdc76bb82dd2264486ffb02e128e33ef1826e?source=rss" target="_blank" rel="noopener">海藻で地域課題の解決へ　中高生6チームが函館で成果発表(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 10:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3aa04b44ec2ebb2bc67ff0f1274580f9a21f9a18?source=rss" target="_blank" rel="noopener">いじめ認知最多579件　不登校も更新666人　函館市教育委員会(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 10:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f76f39334698d94185fd0f045072e42d50376565?source=rss" target="_blank" rel="noopener">函館の菊水小路に約500個のあんどんともる　路地を温かに(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 09:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9ac3912c065b2ed5286f518519aff7d5312e6d0a?source=rss" target="_blank" rel="noopener">「良い年迎えて」　門松作り仕上げ　函館の桔梗造園(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 10:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0d361b76a44e55b1803edea496a1e96f3e6695a5?source=rss" target="_blank" rel="noopener">「ヤンググランプリ2連覇誓う」函館競輪場で中石選手の壮行会トーク(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 10:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f3b7ff319dcda2cccc6a64d7f3da5461963d3564?source=rss" target="_blank" rel="noopener">函館観光の新たな一歩　市とコンベンション協会が協定締結(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 10:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b3dbc38821e10be5ae406963f3d678aa9257d0cf?source=rss" target="_blank" rel="noopener">カボチャとユズ函館中島廉売の店頭に　22日は冬至　1年の無病息災祈る(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 09:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1856770e6565e60f84b73a13870151cc7ae91a7f?source=rss" target="_blank" rel="noopener">野球の場内アナウンス、コツ伝授　函館の研修会で心構えなど(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 10:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e85b62273ca5b0f1108ac82adc93fc628f1aac32?source=rss" target="_blank" rel="noopener">種類豊富、市民でにぎわう　函館白百合学園がクリスマスカレンダー市(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 10:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b024531ae24a76d9414c7f1d8b5b06dfec80a6ab?source=rss" target="_blank" rel="noopener">スキーや絶景楽しんで　北海道七飯町の函館七飯スノーパーク20日オープン(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-20 10:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/673cdc1751cea62f483e05fe5e4284b69ccf947f?source=rss" target="_blank" rel="noopener">クリスマス礼拝厳かに　函館遺愛女子中学高校(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-20 10:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5f75536ea6da22df3df8e88d894e268d33c0efea?source=rss" target="_blank" rel="noopener">北海道北斗市の白石農園が農家サンタ　自宅まで野菜など配達(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 10:49</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/72aec45e2dd9f7c55203f775ae1a9128ca252351?source=rss" target="_blank" rel="noopener">北海道江差町・開陽丸遺跡登録記念物へ文化審答申　水中遺跡登録は道内初(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 10:48</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bc60a292a88166377cf5fe4949c607488a6855d9?source=rss" target="_blank" rel="noopener">商船三井クルーズ、来年6回寄港　函館発着の旅程も(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 09:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e695a55864ad01306900835cc85ef2503870001a?source=rss" target="_blank" rel="noopener">児童に体操の楽しさ伝授　東京五輪金・橋本選手がはこだて未来大学で教室(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 09:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b895bf24f1983c41b40449c3e6799d19269f0cbc?source=rss" target="_blank" rel="noopener">函館公演の感動〝再び〟　27日「向日葵のかっちゃん」上映会　西川さんトークも(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 11:14</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bbf153a6a06cd1b87a8071dcef17b3d949585c77?source=rss" target="_blank" rel="noopener">並木道、静寂な光の演出　北海道北斗市トラピスト修道院への400メートル17日から点灯(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 09:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1a6e613367936b0397eb28d790d8b8294e3af32d?source=rss" target="_blank" rel="noopener">着陸場所1減で確保課題　北海道の道南ドクターヘリ運航調整委員会(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 10:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6800ee86bc174565d2167b125c0a137669beaba7?source=rss" target="_blank" rel="noopener">学校の歴史に触れて　函館遺愛学院が本館一般公開(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 09:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5c7a0938ba6fa7a585480624d5750825342073d6?source=rss" target="_blank" rel="noopener">函館市、家庭の燃やせるごみ分析調査　適正分別処理の割合83・98％　再資源化は上昇(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 09:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1abb19e0101fd2a87fde1ab0c3954f150f1677a3?source=rss" target="_blank" rel="noopener">函館市財政課の時間外勤務、最長で1039・5時間　25年度(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 09:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f722c0636b14ebbcc34c50f70621d6a13755b9e1?source=rss" target="_blank" rel="noopener">熱々焼き芋どうぞ　函館・安川農園が販売開始(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 10:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/75eb1173f757e88bf428902a6c9e7c82b8a0e4cf?source=rss" target="_blank" rel="noopener">函館短大名誉教授の木幡さん厚労相表彰　栄養指導　地域貢献活動も評価(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 10:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5c744f3e26232ca95d8b10c9b19a9d3fe004aeb1?source=rss" target="_blank" rel="noopener">ＡＩで適正診断、ＶＲで職場見学　函館で合同企業説明会・面接会に25社(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 10:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/724dd6bd4d033c0ed341ae7f3bd370ef0d0f3bfd?source=rss" target="_blank" rel="noopener">人工降雪機フル稼働　北海道七飯町の函館七飯スノーパークでゲレンデ整備進む(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 10:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a2ef5ee6b426b228f3f0b71c7f56332000448293?source=rss" target="_blank" rel="noopener">北海道北斗市の北斗追分ＩＣ産業団地に初施設　トライアルが移転オープン(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 10:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f08cb61bd408e136e2f6a8f7eedbccb72c4df8da?source=rss" target="_blank" rel="noopener">函館で五稜郭エリアの将来像考える　ミライ会議、今年度始動　地元事業者ら議論(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 10:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/79a600fcbe626d79a55000303c2a2cf2c68072a5?source=rss" target="_blank" rel="noopener">函館の観光客354万3000人　26年度上半期　インバウンド堅調(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 10:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/89b3b312c16bcdcc7b38c33e31132176b1b02fd6?source=rss" target="_blank" rel="noopener">函館の菊水小路に新たな光を　22日から500個のあんどん点灯(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 09:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/74e055a4b63dfe122938134cc265692465bb7bac?source=rss" target="_blank" rel="noopener">北海道福島町の福島商業高校「スマートストア」18日まで試行営業　本格運用に向け手応えチェック(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 10:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/63f54d790eca5c27180612c1a6836a29de0c6e26?source=rss" target="_blank" rel="noopener">新会館建設へ　函館商工会議所、土地取得案を承認(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 09:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/10fe4fa884a392af1f298c6549c1877b02961213?source=rss" target="_blank" rel="noopener">「ホワイトカーボン」北海道森町が推進　道経連などと協定　ホタテ貝殻の炭素量算定へ(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 10:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/60099be444ec6d5511ccb1c69fc05994e08d842e?source=rss" target="_blank" rel="noopener">書道の楽しさ広がれ　ユネスコ無形文化遺産登録受け函館美術館に書籍コーナー(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 10:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/60ff76852a6abd76dc3cc44dba7f6e16c0717b57?source=rss" target="_blank" rel="noopener">透き通る音色、函館空港に響く　ＪＡＬベルスターと遺愛女子中(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-06 10:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fec2342d942d97878338fd032b0842217a6bdf3b?source=rss" target="_blank" rel="noopener">開港5都市、若者同士つながりを　19日にＦＧ函館交流大会(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-06 10:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bdec1bb6eff011721976e235c539a3ee2f4c9f51?source=rss" target="_blank" rel="noopener">函館市キングサーモン3期目試験　完全養殖第1世代を投入(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 10:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/45f0d87537b3857a05b0066229e42212c56ace21?source=rss" target="_blank" rel="noopener">函館発「マジョツリー」　伊勢丹新宿店クリスマス催事で好評(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 10:37</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1858a70f45aa84577bb2d4b8b35a62592a52726f?source=rss" target="_blank" rel="noopener">今後も地域社会の繁栄に貢献　函館商工信用組合が営業70周年(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 10:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/858a5b2509ec8a80fc888082d84e4c71c923089f?source=rss" target="_blank" rel="noopener">和太鼓に親しむ場を開設　北海道七飯町の高橋さん教室スタート(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 09:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a91ed22be2806f4003ce3294ebac1d36f93fbd1f?source=rss" target="_blank" rel="noopener">函館市マスタープラン素案　拠点や核つなぐ連携型都市構造(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 09:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b2974a16e6cf5a5d29545ac942f2624a8348eff3?source=rss" target="_blank" rel="noopener">日本銀行函館支店（3代目）築100周年記念講演会、佐藤さんが勤務時代紹介　現函館市北方民族資料館(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 09:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/11a9af1cf4b8de3362fe31a9784e6b2cc40a82ef?source=rss" target="_blank" rel="noopener">宮沢賢治の童話、音楽劇で　生誕130年記念　北海道七飯町で6日「どんぐりと山猫」上演(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 10:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/95664c7db5eb849fc42864d3d1bd65a77cdbc7d6?source=rss" target="_blank" rel="noopener">冬の函館、輝きの競演　はこだてクリスマスファンタジー開幕(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 09:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/efa9fdf525efaf2b0b6cd3dc72bef756ec72bfa6?source=rss" target="_blank" rel="noopener">今年もあったか、いい湯だな～　函館市熱帯植物園でサル山温泉始まる(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 09:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f48f4f6a9d124c6c64544cee6e6342b035cbe63c?source=rss" target="_blank" rel="noopener">理美容甲子園、函館理容美容専門学校の小田さん2位　「うれしさと悔しさ」(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 10:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0bbe31f192f17576f3eeb112abde799915d43767?source=rss" target="_blank" rel="noopener">悲しみや孤独感「蹴っ飛ばせ」　北海道木古内町・鈴木町長が参加、支援ソング公開(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 10:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1e9a74aee049a679ae9505eb5cc28803411e84b3?source=rss" target="_blank" rel="noopener">北海道北斗市の道南農試で冬の稲刈り　品種開発の期間短縮へ(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 10:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/73a75711d613cbb3e9e4569b59e66294ada4e37a?source=rss" target="_blank" rel="noopener">函館市、奨学金返還支援の利用者36人　過去実績上回る(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 10:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9d11e450e7b64184a2a17819cf590b8b5809cbe3?source=rss" target="_blank" rel="noopener">「市松流」20周年飾る　人情味あふれる舞踊で観客魅了　函館子ども歌舞伎4年ぶり披露(函館新聞デジタル)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 10:02</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

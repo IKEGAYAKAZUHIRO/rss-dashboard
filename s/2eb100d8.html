@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-26 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">ピンズバNEWS</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/pinzuba/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/27fb852bd5da93c99e0642f135a22924a583f08a?source=rss" target="_blank" rel="noopener">河合郁人、性的行為要求が報じられた銀座の店は「よくあるバー」だった　個室料金は“1時間1万円”(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d15f4b3ab3f8630af5c876d5f11cc0e0b95eaef4?source=rss" target="_blank" rel="noopener">「痩せ過ぎてない？」韓国人気アイドル19歳の“ほっそり”最新姿に心配の声も…日本での超過密スケジュール(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6d3ebfcd93e88f30130d1b6a1a9d3ef8e62335f0?source=rss" target="_blank" rel="noopener">26年ヒット家電・ノンフライヤーの「レンジやトースターにない実力」家電ライター解説(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/147eeb64ccfd96d92fb63694e3e6404891711a96?source=rss" target="_blank" rel="noopener">「良いお母さんしてますね」元フジ女子アナ37歳、2歳長女チラ見せのサンタコス2S　夫は人気YouTuber(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c45c4a08ffa5c612afb2bfa5c81bb6b0bde62c88?source=rss" target="_blank" rel="noopener">ちゃんみな、“娘連れ去り”訴えの翌日に韓国人ラッパー夫側が法的対応表明も…現地メディアが指摘した“問題点”(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 17:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6f451060225af48b9ae9dc469604831a79437529?source=rss" target="_blank" rel="noopener">「理奈ちゃんあっての名探偵津田！」26歳・美人名助手が愛される3つのワケ　ネズミ＆アドリブ対応…世界観も死守(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 16:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b638f3145113e6bec0d920dfec3b23221af4e826?source=rss" target="_blank" rel="noopener">「禁酒してビジュ爆上がり」次長課長・河本、16歳下グラドル恋人とのクリスマス密着2Sに「タンメンさん幸せだ」(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 16:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c3142546a963ef7a5d707ea193e5dd4bbdb10464?source=rss" target="_blank" rel="noopener">松本人志、12・26渋谷イベント“電撃登場”濃厚　ロコディ堂前がインスタLIVEで“ほぼ答え”匂わせ…騒然(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 15:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/84dd3bbc61aeabda675fb611d512e9dc1d80ddbc?source=rss" target="_blank" rel="noopener">「愛ちゃんに似てる」福原愛の元夫、長女＆長男を顔出し公開　“クリスマス親子3S”に「ママに会えてるの」心配も(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 15:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/26bbff253760e36434f1d4fbc9f72920e81e5d8b?source=rss" target="_blank" rel="noopener">「このタイミングでカットはもうあの人やん」日テレ番組“不自然カット”に河合郁人の名が飛び交う　各局混乱の年末(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 11:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4cf4c20335fc6015ecd245b4ca3625252e72e0ab?source=rss" target="_blank" rel="noopener">「タトゥー入れてる奴は全員バカ」で話題の彫り師YouTuber、「顔もパンパンに」ドクターストップを報告(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 11:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f85a05c0ba0eb5c776060d42a24077e5fb6d247c?source=rss" target="_blank" rel="noopener">「めっちゃ痩せてるやん！」“15.2キロ減”りんごちゃん、真っ赤なサンタ風ワンピ姿とスラリ脚ショットに反響(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 11:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7730724d30ee2f4f5c6d8fa069d851ab57fbadca?source=rss" target="_blank" rel="noopener">「ただただ疑問でしかない」の声も…TWICE日本人ユニットの単独FC開設が物議　3つ加入で年間1万7000円超(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f05f93926fec02b30dcf06c7b5a8dd8093123329?source=rss" target="_blank" rel="noopener">令和版「贅沢したい日の&#34;ごちそう&#34;」ランキング、スイーツを抑えた「贅沢品」は【総合順位】(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/60380fb0f8ca1d0aef2a2ca9ddef4fd825b00f6c?source=rss" target="_blank" rel="noopener">令和版「贅沢したい日の&#34;ごちそう&#34;」ランキング、ステーキ超え「めったに食べない」ごちそうは【トップ3】(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/69a5af05898e4d47b9419fe02317d558e6420c17?source=rss" target="_blank" rel="noopener">「こんな服で…」「隠して」の声も　吉岡里帆の“丸出し”黒ドレス姿にファン驚き、際立つ美貌とスタイル(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9480e35ac0e22d0bc558195e4d4362a8d8a5b8c8?source=rss" target="_blank" rel="noopener">注文してない歯ブラシが…「ブラッシング詐欺」対処法を元刑事が解説(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1f50df179d14dfa1cbde83d4546b21a42ede65f1?source=rss" target="_blank" rel="noopener">昭和の「社内運動会」が進化して令和に復活　企業が導入する背景に「リアル」への渇望(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/af41bb78e5822a623e3de72811163bea28d21aed?source=rss" target="_blank" rel="noopener">丸の内OLレイナが“300万円超”鼻の整形で印象激変、「サルの鼻」自虐からのビフォアアフに「大成功」の声(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 19:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d1aeddae8681ad07e5cf4a26364d4a572d94630d?source=rss" target="_blank" rel="noopener">「詐欺」話題の顔面激変メイク・元No.1ホストは爪痕も…SnowManも敗退『SASUKE』の「過去最難関」に驚き(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 17:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6e2f78d819871125c979ce6fdf0138e7b0d3f5b6?source=rss" target="_blank" rel="noopener">「絶対なんかあると思ったら…」『名探偵津田』1年越し登場金髪美女はミス慶應SFC準GP　残る“名前の謎”(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 11:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d799ea4bc437bfa27523cf7b414391bf3246a299?source=rss" target="_blank" rel="noopener">「A.B.C-Zやめて合コンのMC」河合郁人、“裏の顔”報道で「40歳までに冠番組MC」の夢にツッコミ殺到(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 11:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/56ab4cd8280d8bb98a4fc7857fc1e9b3754501db?source=rss" target="_blank" rel="noopener">実妹が「雰囲気違う！」4児の母・平愛梨、“別人級”ビジュアルに変身姿に反響  長友佑都もインスタで反応(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 11:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/44dc76c667a2b824beb8f48c702057e0dc6f2154?source=rss" target="_blank" rel="noopener">「なんかガリガリ」心配の声も…約10キロ減を明かしていた宮崎麗果、BTSライブのミニワンピ姿に反響(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ca6285813f8e371254c965e92c6eae1463e0cbee?source=rss" target="_blank" rel="noopener">松田聖子の「5万8000円ディナーショー」超豪華料理の“全貌”を元おニャン子アイドルが公開「もったいなくて食べれません」(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/214645855b148d5e6d799d1bc0f282a06930b4f9?source=rss" target="_blank" rel="noopener">「セレブすぎな芸能人」ランキング、神田うのを抑えた「桁違い豪邸」に住む歌姫は【総合順位】(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e6ce2560b859b116bd2bba3e148c7bc3b6a407b6?source=rss" target="_blank" rel="noopener">「セレブすぎな芸能人」ランキング、叶姉妹を抑えた「次元が違う」女性は【トップ3】(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/864d8766e73efffc9436784e75e652a8bd49ec0b?source=rss" target="_blank" rel="noopener">「細っ」“体重49キロ”告白のモナキ・おヨネ、細腰際立つチビT姿に「ぶかぶかだからクリップしてる」(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/972db0df4331b9e884c563175667b155498c0eb7?source=rss" target="_blank" rel="noopener">「レベチで酷い」「もう下着」韓国人気アイドルが大阪で披露した“目のやり場に困る”衣装に一部から戸惑い(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/389ff4f8f5a5c2cf5fdb4b249a2975e284f696b8?source=rss" target="_blank" rel="noopener">ひとりぼっちでもハッピークリスマス　大手チェーン「激うまチキン料理」ベスト5(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c7e8f2d07cb3b359ea4b1eb1263c1572e0859463?source=rss" target="_blank" rel="noopener">「本田翼感」加藤あい、“10年ぶりのボブヘア”大胆イメチェン姿に反響　18cmバッサリに本人も「ドキドキ」(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/deedf10c55766dac18cfe25b29da5ee5df2dea6b?source=rss" target="_blank" rel="noopener">「自分の言葉でご報告」丸の内OLレイナ「23日18時」に発表を匂わせ　堀大輔との今後に言及か　(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 16:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/640868811f5afd8ee6f6dc99fb57cc910e136f51?source=rss" target="_blank" rel="noopener">「こんなん実質相棒や」“初代相棒”俳優、水谷豊との別れから6日…娘・趣里との2Sに反響　降板に憶測も(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 11:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a7adace6555721f916f9ccda7b8ec8a0c5bd12bc?source=rss" target="_blank" rel="noopener">「表に出るために生まれてきたような子」ASKAも感嘆、NiziU22歳メンバーの美貌にSNS沸騰　両親は芸能人、実は大食い…際立つ魅力(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 11:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/184d06b0e6a1b9ed021ab21d68834ab2eac57d6b?source=rss" target="_blank" rel="noopener">「広瀬すずちゃんに見えました」さとう珠緒、40年前に学校の先生と肩組み…“中2黒髪ジャージ”2Sが沸騰(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 11:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/af5ed9c44d164bff9f094de158b5aaef7291f839?source=rss" target="_blank" rel="noopener">「顔はタッキー似なのに」12歳のEBiDAN研究生、『好きすぎて滅！』ダンスに「踊り方と表情管理が佐野勇斗くん」(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 11:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d7ce9a04c8a51b92764e14a3306349cb9e415c6a?source=rss" target="_blank" rel="noopener">「共演NGに驚いた芸能人」ランキング、賀来千香子＆賀来賢人を抑えた「長く共演」&#34;親子&#34;役の2人は【トップ3】(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ce219853b47bfa3ea9f2ed097e3628a6d72727d0?source=rss" target="_blank" rel="noopener">「共演NGに驚いた芸能人」ランキング、岡田准一＆加藤浩次を抑えた「意外に感じる」2人は【総合順位】(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ffc5d3d7c9520778b59a8676ca6cb3fa20b9c2dc?source=rss" target="_blank" rel="noopener">BLACKPINKジェニー、へそチラ披露で指摘された「ぽっこりお腹」　過度な体型批判に擁護の声(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a7b19fa3f5d32d10ef1a03dcc890d7fd062e4e6c?source=rss" target="_blank" rel="noopener">「パパにしか見えない」SnowMan佐久間大介、姪っ子を抱きしめるメロ顔に熱視線　山田涼介らも…アイドルの“おじ活”に反響(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c50d7e2113a80244e3a1b27de9a94e7e66dbf969?source=rss" target="_blank" rel="noopener">市原隼人の年上妻、9か月ぶり顔出しで変わらぬ美貌「素敵な笑顔」　平成の『Fine』仲間と忘年会(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 06:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9f3c01766d25d9a6e94452fecc096ea903faf5a1?source=rss" target="_blank" rel="noopener">なぜパンチくんは早く死んでしまったのか…園の飼育は万全でも避けられなかった“皮肉な”理由(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/973818596b98bd470a0d48dc93a82d31c5daf430?source=rss" target="_blank" rel="noopener">タイの『セブン-イレブン』で男性が飲料機の“注ぎ口をなめる”迷惑行為、運営会社は法的措置検討「看過しておりません」(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c9391d83ba324fa6eeddf5f0bafc98ba9ed8da5c?source=rss" target="_blank" rel="noopener">あの「家が3つある」告白が話題なか…公開していた「めっちゃ洋服の山」驚きのクローゼットの中身(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/89a4b9a2cd8fc32e9abb25065348bcb078500292?source=rss" target="_blank" rel="noopener">『VIVANT』は実現するか…高市首相肝いり「日本版CIA」、国家情報局が越えるべき壁(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dfffc561c81b484bbdb143ae340d67eb36fd99f4?source=rss" target="_blank" rel="noopener">木村拓哉の厚意も裏切る結果に…次々消去の河合郁人、古着への情熱が“泡”に　100万円デニム購入も(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 05:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/141c568fecf1bbfb148776fbb7954bf40b9ebefa?source=rss" target="_blank" rel="noopener">「随分痩せたなと思ってたけど」の声も…ちゃんみな、“実娘連れ去り”告白にファンが思い返す異変(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2a54fcfc01c19214c46ea76a4a5f268f50868caa?source=rss" target="_blank" rel="noopener">「石原さとみさんの妹さんかと」紅白出場26歳アイドル、レアなピンク髪＆ぽってり唇の“キスおねだり顔”に反響(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 17:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2129aeda722423f57d6aadcef36bcbccd28233e3?source=rss" target="_blank" rel="noopener">加藤綾菜、45歳差の加藤茶との“異様な初デート”告白　朝5時のファミレスに呼び出し→待ち受ける2人の大御所芸能人(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 16:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7a5134be60d09f73c0aa330c99a50df0fea2b93c?source=rss" target="_blank" rel="noopener">「スパイダーマンのコスかと」有働由美子57歳、真っ赤な“ピタピタ”ダイビングスーツで豪快ポーズ(ピンズバNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 16:00</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

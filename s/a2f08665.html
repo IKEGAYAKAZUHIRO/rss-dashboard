@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-26 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">ニュースイッチ</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/newswitch/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9b10834d8a871767e59552a19b43292cec9a9bf3?source=rss" target="_blank" rel="noopener">三菱ブランドの血脈－広報が受け継ぐ彌太郎の志…常任幹事8社インタビュー、三菱電機・三菱UFJ銀行(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 14:48</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e2ba6bfee5e9ed15e9171e1e56d0a6ea8c5bfc5a?source=rss" target="_blank" rel="noopener">高さ84m・延べ床面積2.7万㎡…三井不動産・竹中工務店が公開、国内最大級・最高層の木造ビルの全容(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 10:49</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1a5262ac8e02e57e089398ea0ae6d6fb3ab93ee2?source=rss" target="_blank" rel="noopener">スズキ、新型軽トラ「キャリイ」投入(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 09:47</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fe61eb87e3339a4a1ad9d15bfa859e766ede01f5?source=rss" target="_blank" rel="noopener">大容量電池搭載…トヨタが投入、3列シートのレクサスSUVの性能(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 09:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2ab8569c3b24a4d15dfc91bfd9a8324727437b9c?source=rss" target="_blank" rel="noopener">スズキが投入、新商用「スペーシア」の機能…広い荷室空間確保(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 11:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/68ab8e5ef3da7bebfaba44be75f65c14e2ed613c?source=rss" target="_blank" rel="noopener">ペロブスカイト太陽電池導入1000店…イオン、商業施設・コンビニなど(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 09:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/071f14a7c809b7f0e52ea34461b2e999820fd85b?source=rss" target="_blank" rel="noopener">ダイハツ、軽自動車にストロングハイブリッド搭載…来春投入(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 09:33</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/843dedce79f034aefc480c1270570de1365740fc?source=rss" target="_blank" rel="noopener">「機械振興賞」受賞…トヨタとアイシンが共同開発、スポーツ車向けATの性能(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 15:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7e32216d3a37a911c62e80a0c8da3d71604df6d7?source=rss" target="_blank" rel="noopener">防衛費5年で66兆円超、AI・無人機重点…防衛力整備計画の中身(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 13:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/16118d4c4f047f5d7646c33fd340b5bd7f03c296?source=rss" target="_blank" rel="noopener">エムケー、国内メーカー初のドライブスルー洗車機…生成AIがコース提案(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 11:23</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6890d03167eaa3440a8b788a051a67b92c161b24?source=rss" target="_blank" rel="noopener">最大12時間積算…セイコーが商品化、大谷翔平モデルの仕様(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 10:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a19c0388009addef5761e8819963f79e8712e577?source=rss" target="_blank" rel="noopener">ニデック子会社、冷蔵庫部品で食品衛生法違反(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 09:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/382188f3223b9db2cb1abd3acdc8cd6007b7c77b?source=rss" target="_blank" rel="noopener">初月受注台数は過去最高…トイファクトリーが投入、新型キャンピングカー「ポルタ・ジェノヴァ」の仕様(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 09:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2a9480c122a6f3d45e36fc8afd970444d561f41e?source=rss" target="_blank" rel="noopener">心臓丸ごと作製…慶應義塾大など、マウス多能性幹細胞で成功(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 16:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/57d406ef7df2f8882f213be7c557853d9c704867?source=rss" target="_blank" rel="noopener">次世代パワー半導体材料「GaN」6インチ基板開発…三菱ケミカルと日本製鋼所、低欠陥量産化目指す(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 15:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/28ef0729c7d1a13cd7b56f33b71972c12beb5f3e?source=rss" target="_blank" rel="noopener">通信障害11月に3度発生、ドコモが報告書…品質劣化改善も信頼回復険しく(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 13:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/97d2b5f3ec9bf80140e0e08d16bb50aa653c0614?source=rss" target="_blank" rel="noopener">系統用蓄電所ビジネスの勢い衰えず。向かい風も強気姿勢の背景(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 11:23</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/499c864abf4fffa107180ced7d266a77df4090f2?source=rss" target="_blank" rel="noopener">三菱重工社長、防衛費増に「当社の事業に急激に大きな変化があるとは考えていない」(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 09:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2d758fb36b25882b925ccc8cba0fe59d6ed4f2df?source=rss" target="_blank" rel="noopener">三菱自動車、「パジェロ」国内販売開始…事前受注7000台超(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 09:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/61cb303e53feb4918883602f90bae8802cc59d69?source=rss" target="_blank" rel="noopener">世界トップ級シェア握る「ポリカーボネートジオール」増強、UBEが新設備(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-20 16:14</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9dad65ddc923d6a87fd2affdf3edf4960d75ff4e?source=rss" target="_blank" rel="noopener">9－12cmの大苗対応…井関農機、歩行型野菜移植機に新機種(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-20 15:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9fe2903545f8f4821b549f457e60666e85bf5122?source=rss" target="_blank" rel="noopener">カナデビア、橋梁事業撤退の背景…常石Gに向島工場売却(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-20 11:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a85a4f5d8e64d5d61d86e587a9b9228543204ba8?source=rss" target="_blank" rel="noopener">新型SUV「アヴァンシア」公開も…ホンダ、ブランド発信拠点を新設(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-20 10:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dd9f4566c04de19fa2154920f6fee845adbe69fb?source=rss" target="_blank" rel="noopener">無色透明の光発電素子開発のinQs、売り上げ確保に苦慮で会社清算の顛末(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 16:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/097c392c2a2b8ea6d1af8a623296d0cdf6716d6e?source=rss" target="_blank" rel="noopener">井関農機、アジアで農機売上高100億円以上へ…東南アジアは低価格機､韓国･台湾は高精度新型で攻める(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 15:14</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1e8a028721d78b70f8d20d9df5c86131918fbb91?source=rss" target="_blank" rel="noopener">ローム、オーディオ用コンバーターIC量産…パッケージ面積66％小型化(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 11:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9d3ad9945430cf981c91ddbf35965888d703e916?source=rss" target="_blank" rel="noopener">FIA「イノベーション会長賞」、豊田トヨタ会長が受賞…「いいクルマづくり」評価(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 10:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/51456020709607d36b8e8a2315535dc29f4c4abf?source=rss" target="_blank" rel="noopener">国際卓越大認定､東大が2度目の落選…制度の旗振り役･上山内閣府本府参与｢苦渋の決断だった｣(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 16:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/eb0d47ee15652f1fae75d59450a7aad2b480a3eb?source=rss" target="_blank" rel="noopener">業界最大級195トン積載…日立建機が全面刷新、「鉱山ダンプ」の性能(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 15:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/83072968678a7988c969d02edc8c4f3bf6374fc7?source=rss" target="_blank" rel="noopener">三菱ブランドの血脈－広報が受け継ぐ彌太郎の志　常任幹事8社インタビュー、三菱商事・三菱重工業(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 14:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5f1b685d6404566cf2b4008cf82956f96612d811?source=rss" target="_blank" rel="noopener">公取委、下請法違反で三菱重工に勧告(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 13:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2ce502163534777f26dfb4343b3ca933dee19832?source=rss" target="_blank" rel="noopener">タングステン調達難、工具値上げ余儀なく…先行きに明るさ見いだせず(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 11:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/50051a0bd0ff60e2850f6b66e339525cef5d3498?source=rss" target="_blank" rel="noopener">曙ブレーキ、印マザーサン傘下へ…２輪ブレーキ世界展開(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 10:14</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e45771ce3d37b12293661fcfe0dcb7d1653fd927?source=rss" target="_blank" rel="noopener">監査法人は「結論不表明」、ニデックが半期報告書提出…「大変重く受け止めている」(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 09:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f5a94a5628e715c78a3cff04b841d40fa30d0018?source=rss" target="_blank" rel="noopener">JR東日本が来年4月運行開始、特別夜行列車の全容…品川―青森間で自然・食など体感(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 09:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/15dad3a2734b41479abb364953cc79c4f85949ec?source=rss" target="_blank" rel="noopener">メモリー価格高騰で急成長、市場4.4倍…汎用DRAMなど調達難に(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 16:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/27e34a74b4e4ecdf4c2f235c86207584853c49b0?source=rss" target="_blank" rel="noopener">合成ダイヤに導電経路、半導体向けレーザー加工新技術(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 15:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7863fa7f2741595b03e679dc12e33a0033ab227e?source=rss" target="_blank" rel="noopener">潜在発電容量は1億kW…経産省、地熱資源開発で戦略(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 13:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/681b544f3a9e5afae9fff53f6b77aaff35236868?source=rss" target="_blank" rel="noopener">核融合が突破口になるか…電線大手にDC特需、好調も電力問題懸念(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 11:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fe0bf247d7b5bc0ac7affdda1ced07c293296449?source=rss" target="_blank" rel="noopener">日野自動車に「EVトラック」2トン級追加…アーチオン、統合シナジー創出図る(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 10:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3e54ddc6daf4307297443b25101b30a1d85b59b3?source=rss" target="_blank" rel="noopener">防衛向けドローン、日欧で共同提案…プロドローンが仏社と(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 09:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/07401d7bd42580157dc26b7e8ca59685296a4a1b?source=rss" target="_blank" rel="noopener">ルネサス、850億円でシャープ亀山第2工場取得…AI関連売上高5倍超へ重要な一手(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 09:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c2c24c3e94bba366ed41c84a09da9d7e32cd37fa?source=rss" target="_blank" rel="noopener">日本生命保険社長・朝日智司氏　安心圏形成し幸福度高める(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 16:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0c1f17d594debe1d9346f6aa7bca86ecef39400b?source=rss" target="_blank" rel="noopener">「ランドクルーザー300GRスポーツ」がベース…トヨタ車体、ダカールラリーにSUVで挑む(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 16:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bc348c7baa01824eea840e4fc2fcbb81d94dc3f7?source=rss" target="_blank" rel="noopener">トヨタ・ホンダ・日産…完成車3社が米国に1.5兆円投資、〝稼ぎ頭〟を死守する(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 15:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a30bedbddab3ee466b025ece8b72298615647ebb?source=rss" target="_blank" rel="noopener">従業員のキャリア形成後押し　挑戦する企業・日本生命保険(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 14:28</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/23dfd70c3fa753952d7fc1910b41889ff5b82ff7?source=rss" target="_blank" rel="noopener">三菱重工が受注、最新鋭ガスタービンの性能…出力最大115万5000kW級見込む発電設備の中核担う(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 13:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5be9f23829f2bfcc64c446cad21ae624abb33dc5?source=rss" target="_blank" rel="noopener">東大、48枚積層メモリー実証…「中間基板直交技術」開発(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 11:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/37b9217b0f62ccb75db83026a99db9c715d7f18b?source=rss" target="_blank" rel="noopener">JMUが引き渡し、次世代型タンカーの仕様…載貨重量15万8968トン(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 10:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4499bc10554c31fb2b6496c53b53adcd3cef943f?source=rss" target="_blank" rel="noopener">カシオ計算機、機能美継承した「G―SHOCK」新モデル…初搭載の機能も(ニュースイッチ)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 09:40</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-26 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">NRI研究員の時事解説</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/nrin/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7f46116affabd1581eb61def30274a1a2398d38d?source=rss" target="_blank" rel="noopener">G20後のAI規制議論(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 08:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0fb1b746fa6503b725b27298f4111a62412c9c7d?source=rss" target="_blank" rel="noopener">積極財政姿勢は結局修正されず：国債発行39.5兆円でも財政の信認は得られない(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 08:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e3af9cd23176e3a421c0094b2ce54ec663682b25?source=rss" target="_blank" rel="noopener">強気の政府経済見通しと『税収100兆円』の危うさ(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 16:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7129fd5039fe3c7dbc0558d224a9bc4fbf28533f?source=rss" target="_blank" rel="noopener">膨らむ2027年度政府予算と日本版DOGE1年の総括：租税特別措置・補助金削減による財源捻出の成果は乏しい(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 07:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1ca0bbe808ed83d6f914dc7357eaddeb7ab114bd?source=rss" target="_blank" rel="noopener">米国の半導体輸出規制強化と日本企業・米中貿易休戦への影響(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 07:48</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8aeb4c43725739e92680fb0f2971c679f7bcd32d?source=rss" target="_blank" rel="noopener">米国SECがトレードスルー禁止規制廃止を正式決定(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 15:28</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8f58f9ac0eed3b5aa89b04533aa1a2dffb3f5aea?source=rss" target="_blank" rel="noopener">歳出150兆円、税収90兆円、新規国債40兆円で計算は合うか(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 07:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f00b2c4f7bafa053217644612d9fd8215205cc5a?source=rss" target="_blank" rel="noopener">AIエコシステムの中央銀行エヌビディアが作り上げた資金循環は逆回転するか(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/279b97cb4ba11dafc37bed39f9921e10ebc2bf5d?source=rss" target="_blank" rel="noopener">総裁記者会見：慎重な発言でメッセージ性は弱め(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 17:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/886b2b7ae3adf8acecb17d7a11e0d1059f6ef04c?source=rss" target="_blank" rel="noopener">2027年度の一般会計の歳出総額は140兆円超へ(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 15:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9da3e59bf933ddc1c650f8ff8927c4343e98be21?source=rss" target="_blank" rel="noopener">日本銀行の利上げの影響と2027年の金融政策展望(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 13:19</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e738dfb7cf9ac5302f03215c52df49f87441928d?source=rss" target="_blank" rel="noopener">ECBは今年3回目の利上げ：打ち止めの判断はデコス次期総裁に(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 07:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/83483fb1c12a1766e3e9fbf2d6384cad314552ea?source=rss" target="_blank" rel="noopener">補正依存からの脱却は掛け声倒れか(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3b43730d1b963caf01f0b82b4bbfb8529eed0fb5?source=rss" target="_blank" rel="noopener">国際主義に背を向ける米国主導のG20で貿易問題は米中間の取引が中心に(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 11:33</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2815dd7d3d7a438ccdf323b22f6dc13f1f7ad6f0?source=rss" target="_blank" rel="noopener">「利上げで個人消費を支える」――日銀ロジックは妥当か？(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 11:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1efe046658242fb7e7879d38cc682a888e33932e?source=rss" target="_blank" rel="noopener">1.5％への政策金利引き上げ後の展望(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 07:44</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d53ce471130c6c591d80ad82bd7be7135b8a47b8?source=rss" target="_blank" rel="noopener">大国の取引の舞台となるG20マイアミ・サミットの注目点(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/376a44d852dcb266ed0a9b24c50821612f422be7?source=rss" target="_blank" rel="noopener">日銀12月短観は景気堅調と物価上昇圧力の緩和を示唆：先行きのAI需要と個人消費には不安も(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 11:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/65441c22880541d332e1e02e2fe43d38e06404df?source=rss" target="_blank" rel="noopener">防衛費66.3兆円、またも『規模先にありき』の決着に(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 07:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6b5aab5ca28f0d63ec11374e90e859a91644c2d1?source=rss" target="_blank" rel="noopener">金利上昇とネオクラウドの資金調達問題(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 10:28</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/094b9525343f884cd974fa6d0c3e45738a2bfc14?source=rss" target="_blank" rel="noopener">外食支援策の評価：7％引きクーポンでは消費税減税の悪影響を打ち消すのは難しい(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 07:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1adafe4dbcfc2fb17237c6600afca29805766012?source=rss" target="_blank" rel="noopener">日銀12月短観の注目点：AI需要と金融環境の変化(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 08:38</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/79bbfbfb5a0644f18535fe94bf4999e6ae92c19a?source=rss" target="_blank" rel="noopener">2027年に2回から3回の利上げにFOMCの見通しが引き上げられる(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 08:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d5a9b60dd9891db39a7aafc4e37bf42b4d9b8db8?source=rss" target="_blank" rel="noopener">70歳以上3割負担の議論の行方：年齢から負担能力へ、問われる線引き(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 08:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/64ca1ac511820b80561b38b611fa9c7fa04bc41d?source=rss" target="_blank" rel="noopener">日本成長戦略実行計画案：本当に必要な成長戦略とは何か？(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 08:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8e23eabadc829820513f74f5db9853b718e8b0c9?source=rss" target="_blank" rel="noopener">外為特会剰余金は消費税減税の安定財源にならない(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 14:19</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bceef799797cb7247b6a21bc0b39e1420ee4ef8a?source=rss" target="_blank" rel="noopener">防衛費は再び『規模先にありき』に(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 07:34</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/03b7968e825131792b4dd62c716038c26503a0fa?source=rss" target="_blank" rel="noopener">高まるネタニヤフ退陣の可能性と中東情勢・金融市場(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 11:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/888319bf279b04253d8009763d868b3e9a17946b?source=rss" target="_blank" rel="noopener">米国株の23時間取引が始まる(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 08:29</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6bb4dfc96d063bd34d6785b4c8924e7d9ec42ea1?source=rss" target="_blank" rel="noopener">AI株を揺さぶる二つの不安：オープンAIの売上とエヌビディアの開示(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 08:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/120b0c0cbc0e875a39ada3d191b09b7d3d2365c1?source=rss" target="_blank" rel="noopener">11月米雇用統計で予想外の雇用者増加数減少もFRBの利上げ観測は変わらず(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 08:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4def4394c3d9157bd51aa9d70d19c6de87eb86ee?source=rss" target="_blank" rel="noopener">エヌビディアのファンCEOが上院で証言：先端半導体が中国に迂回輸出されたことを認める(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 09:34</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4847cfccb500b1a397ab804a0efa33a911b44ca5?source=rss" target="_blank" rel="noopener">円安の再燃と日米財務相会談：日米協調介入への懸念は続く(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 08:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4292e15ad9898951fd2ffa24291a1180552394ba?source=rss" target="_blank" rel="noopener">ガソリン補助金の縮小が始まる：基金は春までもつ計算だがCPIは0.3％ポイント押し上げ(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 12:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/99e08d7bfaf42124493987c5642d059ebae76382?source=rss" target="_blank" rel="noopener">米中間選挙と暗号資産業界：法案審議の行方と業界・市場への影響(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 08:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/16dbf5f064c9d6e2fb00067423df38a3ce91269b?source=rss" target="_blank" rel="noopener">拡大する支援金対象の問題：給付だけの制度の限界(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 08:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/392249ab6fe64921f40dfab36d3cd5689da7e599?source=rss" target="_blank" rel="noopener">エヌビディア・フアンCEOの下院聴取：先端半導体の中国への不正輸出を否定(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 10:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1b8aa0bb556827059540b38885fed4ee645802c8?source=rss" target="_blank" rel="noopener">新規国債40兆円は財政の実態を映すのか(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 07:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dc745b995bd6b030d827b8afa2fefef69c7c81de?source=rss" target="_blank" rel="noopener">エヌビディア・フアンCEOの議会証言の注目点：対中迂回輸出疑惑と政権との距離(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 13:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f3380c4a44450775201d631dbd298b9dd2ed7291?source=rss" target="_blank" rel="noopener">高齢者定義の見直しの真の狙い：労働供給の拡大と社会保障改革(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 08:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b99d7d660a55b56d6f7e3216f731f49e64f686b7?source=rss" target="_blank" rel="noopener">AIに揺さぶられる中央銀行の政策：AI投資の２面性に注目(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 08:23</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/770ed367d389f06554a2a97eaab15a2873d20832?source=rss" target="_blank" rel="noopener">原油価格高騰による値上げは最悪期を越えつつあるが、消費税率引き下げ前には駆け込み値上げも(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 16:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/655de385887cb2e6b859f30e01034b19bb9eb5d6?source=rss" target="_blank" rel="noopener">ようやく動き出した米国SEC・CFTCの委員人事(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 13:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d76357d38b48621a2c42e79da3c79c3fcc3bcc04?source=rss" target="_blank" rel="noopener">日銀は12月利上げへ：金融政策の焦点は原油価格からAIに(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 13:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8fe4f7adfcb013bcc28355029bb237d0af1f11f9?source=rss" target="_blank" rel="noopener">米中間選挙後の米国金融規制と金融業界への影響(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 08:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/602b84c0673efe0b8cafca6864647ef9121ebbb9?source=rss" target="_blank" rel="noopener">2027年度税制改正議論の評価：消費税減税の財源は見えず、優遇措置の拡充が並ぶ(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 08:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0f1b51dbf3dba49c5c0fb4aede3acf391de70c94?source=rss" target="_blank" rel="noopener">デコスECB総裁就任へ：政策は継続、問われる政治との距離感(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 11:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c3e943d7d195a8b49ef87d889f7887642594d66e?source=rss" target="_blank" rel="noopener">次期防衛力整備計画で防衛費は50兆円～60兆円台に抑制か(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 07:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1e50569f35c2bddd79e9bade02213776dad492b4?source=rss" target="_blank" rel="noopener">過剰生産を理由とする対日15％関税：復活する相互関税とその限界(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-11-26 08:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a3124cd61bb855c4c83ba322f7321b1e329856a1?source=rss" target="_blank" rel="noopener">フアン氏復帰の効果は一時的：アンソロピックの株価に注目：問われるAI投資の採算性(NRI研究員の時事解説)</a>
+        <div class="app-muted text-xs mt-1">2026-11-25 07:32</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

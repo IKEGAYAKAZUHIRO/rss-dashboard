@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2026-12-26 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">withnews by 朝日新聞</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/withnews/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fe014b8049e68a8d57ea52247e6f3c87fc783614?source=rss" target="_blank" rel="noopener">「ムシャクシャしてやった」SNSで拡散、児童養護施設への寄付「むしゃくしゃサンタ」に動機を聞いてみた(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5c71f423dbe1c9992d720ed6fb97116264e1a222?source=rss" target="_blank" rel="noopener">勝海舟の「息子の手紙」見つかる　志半ばで早世　留学先のアメリカから父に伝えたメッセージ(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e50468f4a0878807efb12b5542171442996f75cf?source=rss" target="_blank" rel="noopener">3年で打ち切ったギフテッド教育　「私たちは間違っていた…」失敗から行き着いた本当の〝才能〟(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1ac9a0fe9cc1787135e7a70241ce0d32eabca149?source=rss" target="_blank" rel="noopener">堺市の住所「丁目」じゃなくて「丁」なのはなぜ？　表記の謎を解くと…〝自治都市〟文化の影響(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 07:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d54e63e51d940edfd8dc85bb03bbbb95edb56c4d?source=rss" target="_blank" rel="noopener">赤字ローカル線の存廃議論…芸備線「関心、高まっている」　トーンダウンした自治体側の「存続」の声(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 07:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bc9816860226a9f9bcc052351da55ee0e6a9760c?source=rss" target="_blank" rel="noopener">「世界一の給食」めざす小学校　ラーメンは豚骨煮出すところから　背景に5千円札になった偉人の教え(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e75bbe95d1c847f41794b60a3f229051adfd28bb?source=rss" target="_blank" rel="noopener">「妻を支えなければ」産後、メンタルの限界を迎えた夫…父親も「支えられる側」　産後ケアがある自治体も(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/db475dfa1ae735a82767bb2f3c7dec3c28039eca?source=rss" target="_blank" rel="noopener">〝AI活用〟が前提の経済メディア、「人が記事に魂を入れる」　PV・UUだけではない挑戦(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-23 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/193f19086b9ed3994c0052757adb471b37f1fb8d?source=rss" target="_blank" rel="noopener">「子ども見てるから寝てきていいよ」子育て中の親が驚いた〝居場所〟　国籍超えて支え合う〝孤育て〟(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/84c52e947e301bbdcb4d2eb61201993cb46b75eb?source=rss" target="_blank" rel="noopener">物価高止まらぬ時代に「パン入りスープ」が1300万食ヒット　緊縮ランチに隠れた需要？(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-22 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9fd41f6f8fa16165d3b912a5c996bf46aeefc346?source=rss" target="_blank" rel="noopener">「命の砂時計を無駄遣い」　カリスマ創業者に〝忠告〟は届いたのか　GMO会見で見た〝危うさ〟(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-21 07:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/66f99505e6faebb0d89dbeda2af17e1b8386c681?source=rss" target="_blank" rel="noopener">物価高でおせちが二極化　10万円超から「コスパおせち」まで　帰省見送る人用の「ギフトおせち」も(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-20 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cd5980f7d3ce02430d51994fc1fcc4a9269f9e84?source=rss" target="_blank" rel="noopener">JR四ツ谷駅「早期退職」した除草ヤギ　派遣したのは神奈川の業者　人はなぜヤギに癒される？尋ねると…(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-20 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8107e09bc0d2b93b781eec338792314ca43deee2?source=rss" target="_blank" rel="noopener">地下アイドル追って借金150万円…「推し活」に意味はあったのか　〝興ざめ〟した瞬間は(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 07:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/81ddd0fcfe6eb444031af70ba49dc96677991724?source=rss" target="_blank" rel="noopener">3歳も知る“結婚”でも「あなたは違う」…言われ続ける痛みを想像して　同性婚訴訟のゆくえは(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-19 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8ed315c7340b76fc7cd4d045f42dc2987702f8ff?source=rss" target="_blank" rel="noopener">「文春オンライン」〝こたつ記事〟はつくらず、インタビューで勝負　出版社系で首位の月間約2億PV(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-18 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/abaedbdecd827e02c51700444c4ed79172bcb3e3?source=rss" target="_blank" rel="noopener">「最悪、バレーができなくなっても…」　高橋塁選手のゲイ公表への覚悟　弟・藍選手の言葉に救われた(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/857e1ba701749849a1eb446f228b0bb3df988a7d?source=rss" target="_blank" rel="noopener">奥さん・旦那さん・嫁・主人…配偶者をどう呼ぶか、100年以上前から「大問題」一つの呼び方ではなくても(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-17 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/20f2d65a72c86d13f0a19cb2d26fd83122fb701c?source=rss" target="_blank" rel="noopener">JR四ツ谷駅の〝除草ヤギ〟 「早期退職」後はどうしてる？　神奈川県厚木市の〝自宅〟へ会いに行くと…(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/853292ef43282999e2969e79e166d1ae9ea6b51f?source=rss" target="_blank" rel="noopener">「県民手帳」根強い人気　廃止相次ぐ一方で売れ続ける県では永遠のベストセラー　スマホ時代に生き残る理由(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-16 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dd9b64f262ecc8d852f724a17d9a90e93845c14d?source=rss" target="_blank" rel="noopener">ストーブつけて寝ていたら「布団から火が出て家全焼」なぜ？ 暖房器具の「まさかの事故」に注意を(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-15 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cf5033e73d5735924bc8813814d84efd02de1f38?source=rss" target="_blank" rel="noopener">繁殖力強い外来害虫が急拡大　各地でソテツの枯死相次ぐ　1万本以上被害の地域も　苗木に付着・風で拡散(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-14 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/622e4dd9ad809acef1477afd7885b38fdb773983?source=rss" target="_blank" rel="noopener">「この年収だと住宅ローンは…」言われたのに　妻が裏で進めたペアローン　ダブルワークの先、家族の結末は(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-13 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7166fcf43ee0abfaf07abed2f73deef6f569dce6?source=rss" target="_blank" rel="noopener">「推し活に使うから無理」　パート代は全て「推し」へ…人気バンドにのめり込む妻への怒り(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 07:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7af116dc68ba8524a53d48351ae5b1755e4fa6e2?source=rss" target="_blank" rel="noopener">「侍」姿でイベント司会進行…漫才・ライブに生きるMCの力　「毎日が楽しくない」の蘭丸さん(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 07:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/65d68892ddf4470f243a7f1c1b57ba6d3a2e4f05?source=rss" target="_blank" rel="noopener">9割が女性従業員の企業、“柔軟な働き方”を整備　「でもやっぱり変えるべきは…」(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-12 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/411feaf4638f68063be528b2ec26ea84e2c545dc?source=rss" target="_blank" rel="noopener">「『THE W』はまたやってほしい」8代目女王が語る　女性芸人特有の〝悩み〟とは(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-11 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6d83de7edaf4d228e157bc8cefa7750df320b21f?source=rss" target="_blank" rel="noopener">父と子どもで転勤・母は東京に残る…「驚き」の決断　まだまだ〝男社会〟の警察組織、20年前の選択(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-10 07:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0a09576e8b632a7edc7bfe4e8542ab794a56e755?source=rss" target="_blank" rel="noopener">高校生が「ごみ拾い日本一」競う全国大会　予選勝ち抜いた43校が激突　熱戦を制した学校は？(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1961835edb95ce59f1d0c5220004a8277b6c6929?source=rss" target="_blank" rel="noopener">「独特の難しさある」“福祉“の発信　変化するウェブメディアの世界で…記事も冊子もイベントも(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-09 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/023573925510c2480cbcf6dc64af3ca3a7fbcda2?source=rss" target="_blank" rel="noopener">「ちいかわ」なぜ、かわいい？　顔が丸くて「頭でっかち」…サンリオと比較すると(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 07:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/14b3227a2940b4f98048020017da0439f23b4c5f?source=rss" target="_blank" rel="noopener">ダウ90000・蓮見翔の〝後輩力〟　伊集院光との〝舌戦〟を笑いに変える愛嬌と魅力(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-08 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4b473bda51b54092d9f99697fce75bbe0bddee7c?source=rss" target="_blank" rel="noopener">「俺が掘った金、買わないか？」　水俣病に似た症状、アマゾンでも…記者が感じた〝ゴールドの街〟の闇(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 07:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/66b23bf3ca8834fcaa70d1cf64a270617cb978f3?source=rss" target="_blank" rel="noopener">スマホは世界を見る窓か、自分を映す「手鏡」か　調べるほど不安が強まる理由(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-07 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/007adb9eae0bdc7e76c3681203900825b2897b2a?source=rss" target="_blank" rel="noopener">VIVANTの悪徳警官は誇張？　タイで記者が聞いた…汚職の実態　「闇が深い」と感じた取材も(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-06 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3f0b79fd3cb9a5d9ef7ec81e3f9679c875052e42?source=rss" target="_blank" rel="noopener">「カリスマ店員でも給与は19万円だった」販売員の待遇を変えたい、「スタッフスタート」10年の原点(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-06 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/41181a4aab00e1a652dd644ddeebd16f6d4e117c?source=rss" target="_blank" rel="noopener">銀座木村家の「あんぱんビール」想定上回る人気 急きょ300リットル追加醸造　響き合う「発酵」文化(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-05 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7310e0b1ca87e26e7b010fa9005f0b12b28e69cb?source=rss" target="_blank" rel="noopener">営業利益3.9兆円でも安泰ではない？突き抜けるトヨタに迫る不安要素「トランプ関税」と保護主義の逆風(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/291de9288f5514ad56b744f149b31ea69c8b9920?source=rss" target="_blank" rel="noopener">国立大学はお金がない？　物価も人件費も上昇、教員の〝苦労〟の共通点　単純じゃないお金と忙しさの関係(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-04 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6b433443ce66a061d4b64b07dea432b4b569d5f4?source=rss" target="_blank" rel="noopener">販売員は「誰でもできる仕事」ではない　25歳以下のNo.1販売員が考える〝接客〟「最初の数秒」が勝負(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-03 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8b7f136a8c92f4a0d807ae4bc3bcbbef6b0809e6?source=rss" target="_blank" rel="noopener">3年間、不登校だった娘「仕事を辞めるべきか？」　悩んだ記者が親10人に取材したら(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 07:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fcd66641e51946cdecf49be0ff27486f84be0415?source=rss" target="_blank" rel="noopener">「私を形作った活動だった」元HKT48武田智加さん　事務所退所後の初の舞台…演技への思い(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-02 07:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/934d8c3caa5b8e85e3feb5f9e64d731ceca4e893?source=rss" target="_blank" rel="noopener">バスケ女子・高田真希、長文投稿の真意　Wリーグ優勝クラブが背負うもの「本当にいい大会だけど…」(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b30a49fbc3aa0b20ae3d1ccc68b287dbbf8a3588?source=rss" target="_blank" rel="noopener">学校で禁止された“ブレイズ”　美容師の意見書で許可　“黒髪ストレート”以外認められない…校則を危惧(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-01 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b94d28e4a4fece7b7dc9ef8708797f958ed16231?source=rss" target="_blank" rel="noopener">小便器で突然「動かないで」　背後からシャッター音、男性記者が忘れられない恐怖　#男性トイレ丸見え問題(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-30 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c3b9b73fff5f7f2f6eedad968366a7d024413c80?source=rss" target="_blank" rel="noopener">ドリアン・ロロブリジーダさん「社会にツイスト起こしたい」いつも付け爪　振り返る〝はたちメシ〟(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-29 07:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/56a311e0e62249114c520ade7a47a0116cd37e6e?source=rss" target="_blank" rel="noopener">「ぼく地球」がむすんだ三十数年の時、ラーメン屋に置かれた少女漫画　店長が込めた思い　マンガ(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/11d48e2750e178656fd2394ff8b806c344475983?source=rss" target="_blank" rel="noopener">結婚の〝1割〟は同性間　2025年に法制化したタイ　日本では2027年内に最高裁の「統一判断」出るか(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-28 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c293f38b75713e2043419f693a937d7389cd8624?source=rss" target="_blank" rel="noopener">「トークサバイバー！」は、なぜ視聴者を引きつけるのか　2年ぶりに復活、芸人の素顔を引き出す仕掛け(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/db356041ea5c35c6fdd5b6ab6c10cf44c980ebca?source=rss" target="_blank" rel="noopener">「大学はレジャーランド」な時代があった！？　授業・宿題・バイト・就活…多忙な学生　教員の悩みとは(withnews by 朝日新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-11-27 07:00</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>
