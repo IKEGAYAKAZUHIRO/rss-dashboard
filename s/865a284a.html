@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2027-01-02 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">SPA!</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/sspa/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/eabf8ecc32230886e1ac1ab68bf5dc0d31125dd6?source=rss" target="_blank" rel="noopener">「あんなに楽しそうに笑ってくれたのに…」女性から“2度目のデートを断られる男性”の共通点。「女性の感じの良さは、好意ではなく礼儀です」(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 15:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/228beb94273b2c0344829f4d1792a7afc7e8eca6?source=rss" target="_blank" rel="noopener">＜箱根駅伝＞早稲田は「1年生が強すぎる」。青学の4連覇を阻むのは…箱根駅伝“元ランナー”が語る「大番狂わせを起こしそうな大学」(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 15:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e1288d5b330e1fd50869b2974fccc2360ff11b9e?source=rss" target="_blank" rel="noopener">「親の介護で自分の人生を犠牲にしない」認知症の母を8年間介護する家電ライターが選んだ“本当に役立つ”ガジェット5選(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 08:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/07752936b0f59987458781c569aeb9451af599b6?source=rss" target="_blank" rel="noopener">「会えるのは嬉しいけど…正直しんどい」年末年始の帰省で、ヤンチャ盛りの孫と何もしない息子にぐったり。財布も体力も限界な75歳母の嘆き(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 08:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3ff4bf5dd8887a08ffafb11fedd232eca5956525?source=rss" target="_blank" rel="noopener">「2026年は激動の年だった」論のウソ。世界は今も1945年の秩序の中にある／倉山満(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 08:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8397ea799e3442a58401497374ab7c5c9306dfe8?source=rss" target="_blank" rel="noopener">上場企業の40代部長を襲った「正体不明の不調」…10年経ってわかった“その正体”と、役職を降りて手放した価値観(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 15:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6c8153529ecb5058724fb7586d57ca431630c41f?source=rss" target="_blank" rel="noopener">【地獄の義実家帰省】「トイレットペーパーの長さ」まで監視、冬でもエアコン禁止で納戸に寝かせる“ドケチ義両親”に40歳主婦が絶句。娘が帰り道に漏らした悲しい一言(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 15:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3b2f1e59f70908929e3aa0924363eec560ed2bb3?source=rss" target="_blank" rel="noopener">紅白歌合戦の“新たな楽しみ方”をベテラン放送作家が提案「演歌が少なくて年配の人たちには物足りないから…」(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 15:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/40c05dd50773edd16be7f5a3d4172aabcabb0f90?source=rss" target="_blank" rel="noopener">「誰でもいいので早く結婚したい」42歳独身男性がお見合いを繰り返しても交際が続かなかったワケ。女性からは「条件を確認されているだけみたいだった」(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 08:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fab56c3eaca22f4fb70bcffb0412a7e7f99cf7f9?source=rss" target="_blank" rel="noopener">紅白出場のYOASOBI・Ayaseのタトゥーを批判する人に共通する“危うさ”。「個人の自由だけど…」や「若者への影響が心配」という意見が薄気味悪いワケ(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 08:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3b90b02705b6f700398a63203e5f4dd915fc03aa?source=rss" target="_blank" rel="noopener">「パルコの業績が絶好調」意外な理由。渋谷のインバウンド頼みでない地方都市の「脱ファッションビル」戦略(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 08:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c3528f7383a935e05ad44d2130b395a65379392c?source=rss" target="_blank" rel="noopener">人気セクシー女優が語る衝撃の過去…音楽イベント会社時代にスポンサーから性的被害を受け自暴自棄に。それでも「この仕事に救われた」と涙ながらに明かす理由(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 15:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/eb35e17f8b70616d73a1a09d0c7e4a36ab640643?source=rss" target="_blank" rel="noopener">靴のプロが本気で選んだ「2026年ベスト5」。約5万円の最新スニーカーより、今こそ買ってほしい“型落ちモデル”とは？「人生で一番歩きやすい革靴」と断言する逸品も(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 15:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ba4d311bca7718853d368a4331a7a4d14f65a31e?source=rss" target="_blank" rel="noopener">「街でよく見かける靴」が、実はもう流行遅れ？　大人には難しい“4つのポイント”と正解アイテム(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 08:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ea4278a0ca84ca38e29e96b11a7a00afdd292b74?source=rss" target="_blank" rel="noopener">「高速代やガソリン代はおろか、食費すら払わない」年末年始に毎年子ども2人を預けてくる弟に限界。妻にも「あなたが預かったんだから」と突き放された40歳男性の嘆き(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 08:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/54870b58420749b0a227a02554b876f6ba73a560?source=rss" target="_blank" rel="noopener">「親の家を賃貸や民泊にすれば儲かる？」帰省シーズンに知っておきたい空き家活用の現実。プロが警鐘を鳴らす“表面利回り”の罠(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 08:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fa9d0aef6d5f1667b826cf1cd6ccbc5bafcf55e8?source=rss" target="_blank" rel="noopener">貯金200万円、仕事も家もないまま石垣島に移住した40歳男性。「無職で賃貸は門前払い、物価は高い」5年間で“撤退寸前”から生活を立て直すまで(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 15:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/37b7323526a3967eb7012ea51a389be157b6fd56?source=rss" target="_blank" rel="noopener">「オレと別れるならさ…」28歳女性が交際男性からされた“ヤバすぎる要求”とは。「従うべきかどうか悩んでいます」(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 15:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0cb9421fa5d31f74b776a17d6e7a2a9324f8d67f?source=rss" target="_blank" rel="noopener">ユニクロの“神スラックス”「ようやく復活」「値下げで3990円に」絶対に買い逃してはいけない“最高コスパの3アイテム”(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 08:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5974bf288661beb9a8bb1d06e19d9b9d3a46288b?source=rss" target="_blank" rel="noopener">「柿とトマトの個数が合わない」スーパーで発覚した、子連れ主婦のあきれた手口。違和感に気づいた店員の機転に“顔面蒼白”の末路(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 08:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7128c392cf1d077d29e548c508fcde1301c31b33?source=rss" target="_blank" rel="noopener">「親が住めなくなったら、この家どうする？」帰省シーズンに考えたい実家の空き家問題。数年放置するだけで“解体するしかなくなる”残酷な現実(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 08:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4b76e3b5f71f76dcc4a437da3993c7c86b532ff7?source=rss" target="_blank" rel="noopener">「考えられん」鮫島克駿の騎乗にアンカツが苦言…ショウナンガレオンは本当に「勝てる馬」だったのか(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 08:29</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/263cc04944f6a01a6e714ee6b4db8c8344e88753?source=rss" target="_blank" rel="noopener">ザブングル加藤が実践する節約術「中2で実家が倒産して…」約6800万円の一軒家でも電気は30A、車も手放し年間15万円浮かせる暮らし(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 15:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3b3d9304315be39595096a7a4c56c8d0d17bc12a?source=rss" target="_blank" rel="noopener">資産5億円・年収3000万円でも結婚できない37歳男性「見た目が良くて、金銭感覚も近い人がいい」高すぎる理想と恋愛経験の乏しさに悩む“億り人婚活”のリアル(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 15:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3393c5770a3bafc1d10b5a223ce8cc94db6e21a6?source=rss" target="_blank" rel="noopener">「30代のうちに転職して、恋人を見つけて、結婚したい」焦る39歳男性に佐藤優が授けた“期限を設けない”処世術(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 15:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cf66e32050d3dee0b4dc4a9cde10379cdcfa0767?source=rss" target="_blank" rel="noopener">なぜ政治にはお金がかかるのか？　年末年始だけで１００万円飛ぶ――実態は「選挙のため」のカネ集め(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 15:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ee527cf851d2b7fe64c69ae0526ad6498c3be131?source=rss" target="_blank" rel="noopener">「子どもを10人産んだ」40歳母親を直撃。年間家賃3万円、食費は月10万円以下…“来春11人目が誕生”する大家族の驚きの暮らしぶり(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 08:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3a3e66b6b410cecf1190bebc88dfe5d2d7f44499?source=rss" target="_blank" rel="noopener">大山倍達が「試合は壊せ、猪木を殺せ、梶原一騎も殺せ」と指示。当事者が語る「猪木 vs ウィリー戦」の舞台裏(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 08:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4fe28f8842b63665f74f27ef2b32e248a3a64cd6?source=rss" target="_blank" rel="noopener">年末年始の帰省前に知っておきたい「実家の空き家問題」。100棟超を手がけたプロが警鐘を鳴らす、不動産業者任せにしてはいけない理由(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 08:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7128a060834744f597e56164f2b971ee1688ec07?source=rss" target="_blank" rel="noopener">「こっちゃんとは真反対かも」僕青・八重樫美伊咲と萩原心花、末っ子2人が明かす選抜発表後の本音(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 08:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/50e8de03a15088f3e5c3b17fcfabd53b9661690c?source=rss" target="_blank" rel="noopener">オルカンなら100万円が227万円、三菱UFJ株なら581万円に…過去5年間で銀行株・商社株が“大化け”した理由(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 08:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/489e8c99a92e504ef4cd37ed4b8195ccde4f85b1?source=rss" target="_blank" rel="noopener">“あえての現金管理”で年間100万円貯めた40代主婦の節約術。夏は冷房つけっぱなし、年8回の韓国旅行とディズニーも我慢しない(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 15:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a54ebb11cdf7cdfe5405aec7c74c70c131446680?source=rss" target="_blank" rel="noopener">年収1000万円のスカウトを蹴り、40歳で歌舞伎町にバーを開業。貯金を切り崩す日々でも、52歳店主が「東京にはまだ夢がある」と語る理由(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 15:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fb836a79ad55bc55132dee23f519388a16dd2011?source=rss" target="_blank" rel="noopener">小学校授業で「踏み絵体験」が物議「イヤなら踏まなければいい」という意見が間違っているワケ。“強烈な体験＝深い学び”とは限らない(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 15:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8efb42a7c62b73c6597cf62551fa083bb6c46b02?source=rss" target="_blank" rel="noopener">「Fラン行くなら大工になれ」と言いながら我が子は中学受験させる…井川意高×藤沢数希が語る“親という生き物”の矛盾(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 15:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/15e04e7db3b41d2189a58d9bc2a677d7cc06ce80?source=rss" target="_blank" rel="noopener">パーティ券は「握手券」――9万円の“ビックリマン”と抜け穴だらけの政治資金(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 15:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d387c0dad7250d78682533898feef9e151cbbc47?source=rss" target="_blank" rel="noopener">「大人の子はガードが堅かった」女児のスカートの中を盗撮するために560キロを“遠征”…57歳男が法廷で語った“呆れた言い訳”(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 08:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/50c2f95bf71185525acb3b2d82cc5d8ba4003745?source=rss" target="_blank" rel="noopener">「パパ弁当 本日閉店」12年間、息子に弁当を作り続けたシングルファザー。最後の弁当に込めた思いと、息子の“巣立ち”を前にした本音(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 08:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/24e44d607e5739ef941071cc5836e1e66b5555ee?source=rss" target="_blank" rel="noopener">「AIで人を減らす会社」を待っている残酷な末路。優秀な社員ほど先に去り、残った社員は笑顔で働きながら“静かに会社を見捨てる”理由(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 08:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b6a90e204760c917d242412c9ac37e488da5b29b?source=rss" target="_blank" rel="noopener">「ナメられないために高級時計を買う人」が、実は一番お金持ちから遠ざかる理由。SNSで贅沢をアピールする人ほど怪しい投資の“カモ”にされるワケ(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 08:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/45d76cecdb9890948046a7ff1d3371fb19d404c0?source=rss" target="_blank" rel="noopener">二冠馬ロブチェンに「51年間勝利なし」の壁…有馬記念の歴代出走馬“延べ957頭”を調べて判明した「奇妙なジンクス」(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 08:19</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e8bf8d5535b1e66408f425d2bc1342f98608e916?source=rss" target="_blank" rel="noopener">中学校を退学しフィリピン逃亡、高校受験失敗を経て「女優になるため東大に入った」ミス東大の泥臭い半生。ルワンダ渡航中“現地の髪型”写真が話題に(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 15:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9a9208b0a5978b337bc6b16a6ecfa6cbd8c2b97d?source=rss" target="_blank" rel="noopener">「その年齢でその服はどうなんですか？」と言われても気にしない。登録者数9万人の女性YouTuber（50歳）が大事にする「無邪気な気持ち」(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 15:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/54b64400dac14497668bc373571298b3f975a2ae?source=rss" target="_blank" rel="noopener">「若い頃のように無理が利かない…」何度も心身の限界に直面しそうになった棚橋弘至が気づいた、50代ならではの“本当の強さ”(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 15:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9b7ca61e8e2e718331d5d80f0d0694f20d43af61?source=rss" target="_blank" rel="noopener">「中学受験はコスパが悪い」の大嘘。井川意高×藤沢数希が暴く“受験批判”が生まれる本当の理由(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 15:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9abbffae5709b66c48b1dea8d547925d88229c5f?source=rss" target="_blank" rel="noopener">＜有馬記念＞「大事な大事な1枠を…」有馬記念を前に木村哲也調教師の発言が話題に。JRAがルール変更に動いた“昨年の騒動”とは(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 15:19</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2520d68cd22d7ae14cdfc9c078a722c32ec50191?source=rss" target="_blank" rel="noopener">駅で突進してきた「ぶつかりおばさん」が、跳ね返されて転倒し「ひったくりだ！」と自ら110番…20代男性を救ってくれた“意外な人物”(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 08:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dca7af76f928c6ed69ea69f92dbb0531ff696998?source=rss" target="_blank" rel="noopener">『孤独のグルメ』原作者が滋賀の老舗パン屋で出合い、東京に帰っても忘れられない“ネットに載っていない幻の絶品サンド”(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 08:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/919f71da72027747136f999d5b3ed7a160e5493b?source=rss" target="_blank" rel="noopener">年収1000万円なら融資枠1.6億円に拡大…31年ぶりの利上げ局面でも銀行が不動産投資に積極的なワケと、格差が開く物件の条件(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 08:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0e07fcfa48612dedfbf4c27eb134da9998c3a142?source=rss" target="_blank" rel="noopener">豊胸より「乳房縮小」が急増中！女子W杯コロンビア代表の告白で注目を集める、アメリカ女性の“脱・巨乳”トレンド(SPA!)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 08:51</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

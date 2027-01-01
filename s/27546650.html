@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2027-01-02 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">山形新聞</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/yamagatan/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b7166aead9123412ea39be130f6cd016571eeef8?source=rss" target="_blank" rel="noopener">明かり温か、穏やかな年に　鮭川・庭月観音でライトアップ始まる(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 10:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/31485f00e3f90fd7ba4af92ea1bb401a9ad64413?source=rss" target="_blank" rel="noopener">天下太平祈る火、赤々と　鶴岡・出羽三山神社の松例祭(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 09:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/19029ddad8bd36561acc7c13dde3fd1efb84748c?source=rss" target="_blank" rel="noopener">響け、山形暮らし　若者チームが取材、多様な12人を紹介(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 09:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/30444e3f5d7202d4dc717749e2f3a4013a50030e?source=rss" target="_blank" rel="noopener">新年彩る 私の花飾り　東根市長瀞小の児童、マツなど使い自由に(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 09:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3b87c5b596ea2ee396a4a2642665a729e03d77bc?source=rss" target="_blank" rel="noopener">リンゴをおはらい、温泉客の健康祈る　朝日町(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 09:37</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3060aa3ae3345ed102843ee8d062602b069c251a?source=rss" target="_blank" rel="noopener">一年のけがれ、人形に託して　遊佐・鳥海山大物忌神社で大祓式(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 09:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/509c12609aa656bf39592ab5d4dd87f2bf2398a3?source=rss" target="_blank" rel="noopener">年越しそば、各店にぎわう　山形(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 19:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c178a9707792817a17cb1e66597567e149fd17a8?source=rss" target="_blank" rel="noopener">地元産シルクのドレス身にまとい、優雅にランウエー歩く　鶴岡中央高生によるファッションショー(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 17:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0be2ec7ef4afe95f8278b4d3a8712cf070de48fa?source=rss" target="_blank" rel="noopener">東北文教大生、車中泊お役立ちマップ作成に取り組む　道の駅やまがた蔵王周辺(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 11:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/84cb9f45c8259a821204c0631d0f256693517054?source=rss" target="_blank" rel="noopener">招福へ、鐘楼すっきり　山寺立石寺、すす払い(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 11:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/156efa0e6ba762a9053d818bddf22350c36051c5?source=rss" target="_blank" rel="noopener">幸福祈り、僧侶が餅つき　鶴岡・善宝寺、年の瀬恒例(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 11:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c23dfca19a18b2539abe48f0ee89632dcbff08f4?source=rss" target="_blank" rel="noopener">バランスを見ながら、しめ飾り作り丁寧に　天童・地元小学生ら(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 11:37</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cef2205017d57e1dc446bd11bb66dd1900324fc8?source=rss" target="_blank" rel="noopener">城戸口畳店（上山）製作ボールペン、中国国際デザイン賞で入賞　端材活用、香りや手触り評価(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 10:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/77686648f1653399c20ab9254820891dedb52c6a?source=rss" target="_blank" rel="noopener">鶴岡銀座、メキシコの味　Ｕターン開店、斉藤さん（酒田出身）の「トランキーロ」(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 10:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c4619f3b5c6063e7dab76e48add1364b0e55ac11?source=rss" target="_blank" rel="noopener">ハイテク駆使、驚きのすし　米沢・山形大「ラーメン工学科」(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 09:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/043b8060a9798a6c0c1988347085a78cd5e1c93e?source=rss" target="_blank" rel="noopener">門松作り、心を込めて　東根市シルバー人材センター、市内の公共施設に贈る(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 17:34</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f962505b42680390d2f1f661d4dd59cc2e6e55c5?source=rss" target="_blank" rel="noopener">重厚空間、コスプレ楽し　山形・旧吉池医院でイベント、芸工大生が企画(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 10:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/350cd7c27db46d0d63069e4df8a7c811abab8524?source=rss" target="_blank" rel="noopener">「未」イメージの創作こけし、かわいらしく　西川の工房(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 10:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ebfc54a026dd5a3fc9bebf3c0b21c7645b4884ba?source=rss" target="_blank" rel="noopener">鶴岡・かもすい、極小クラゲ２種を世界初展示　沖縄で福山大（広島）と採取　　(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 09:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5ca66cc1b7b8110d52cb882b22996c79b06777a6?source=rss" target="_blank" rel="noopener">野菜や鮮魚求め、開店前から行列　遊佐で「ゆざっと軽トラ市 歳の市」(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 09:47</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/49387bd8a8493229ad42cb853aa0b07f8f5c7c97?source=rss" target="_blank" rel="noopener">「酒田のワンタンメン」最終審査へ　ご当地カップ麺・全国オーディション(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 09:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/47a08b7103b9e51fdb28c23eb76e9b452bed6ed3?source=rss" target="_blank" rel="noopener">お守りに感謝を込め　米沢・上杉神社で古札焼納祭(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 08:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e1c5275ee8361951af144f43a75324749e9ec882?source=rss" target="_blank" rel="noopener">山形県への移住検討者に県営住宅賃貸　来年度、短期と長期の２パターン(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 08:44</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e2c175aa72d4987333fd8c2c81945432a3a73014?source=rss" target="_blank" rel="noopener">新年の安寧、手作りの門松に託し　天童市シルバー人材センターが市に３基寄贈(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 11:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d6bec3e6da70d83190a7ba66150caf37bcbc2880?source=rss" target="_blank" rel="noopener">ふっくらだて巻き、新年の香り　酒田で製造大詰め(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 10:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3500afb43c80579c9a6053f03cb6b51270ca3d63?source=rss" target="_blank" rel="noopener">創立50周年を祝い、伝統継ぐ誓い新たに　朝日町朝日中で記念式典(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 10:28</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/82be2ab4b76ef33969146ea428762b4070ff3946?source=rss" target="_blank" rel="noopener">斎藤茂吉文化賞受賞の画家・小林さん（鶴岡）、三川町に絵画２点贈る　(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 10:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0a223996ba8aa4837a9157622ef84c5853a3c5cb?source=rss" target="_blank" rel="noopener">青龍ＢＣが男女で全国へ　庄内地域の中学生バスケクラブ、来月開幕のＵ15選手権出場(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 10:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ce09db87bad0cc5c8469bd7ea8d75f6f080c8313?source=rss" target="_blank" rel="noopener">新年に向けて「よいしょ」　鶴岡・荘内神社で神職ら餅つき(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 09:49</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bec1c1496b99b73fd431eabe5ff4a0a434df698b?source=rss" target="_blank" rel="noopener">年越しそば、味わってね　山形市の工場で製造終盤(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 09:44</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/375a1d2d3ef5f6d27709fe3cf2710702eec5bbfd?source=rss" target="_blank" rel="noopener">鶴岡発「異端メルロー」、ＩＷＣアジア太平洋審査会で金賞　エルサンワイナリー松ケ岡が慶大先端研と協働(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 08:33</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3a42bd67bba2e4d315f46e5f2b323b742921d916?source=rss" target="_blank" rel="noopener">ラーメンの麺も食べ比べ、身近な疑問探る　南陽高生が探究の成果発表(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 13:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/64849ebf27351fb58e3b58da1795457dda18ae58?source=rss" target="_blank" rel="noopener">しめ縄作りに精出す　川西・いぬかわわら細工会(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 11:14</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f9f3a418b953721350edb18766a1fbdfcd9f9919?source=rss" target="_blank" rel="noopener">紅白餅や風船華やか　大蔵・ふるさと味来館で「みずき飾り付け」(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 11:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/552ef294f45b040c9b90cc2bb29a79b67b72513e?source=rss" target="_blank" rel="noopener">笑顔の一年へ、心込め　上山・蔵六面工房、未の張り子製作(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/eabaa0dc793e4179e3c5596a16046ecafe47c4c3?source=rss" target="_blank" rel="noopener">カモ、氷上に　27日の山形県内、12地点で「真冬日」(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 10:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3fa72057c6ace58ae2c5b05c43bc0d522797ee5b?source=rss" target="_blank" rel="noopener">厳寒の軒先、鮭川ならでは　「鮭の新切り」寒風干し(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 10:38</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ebe0cffc823ccfcc09048b4b51da9d96e69fba61?source=rss" target="_blank" rel="noopener">初詣は「神社めぐりバス」　山形市の４カ所、三が日に無料運行(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 10:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7489dd64da73db1d4a3c5fe8537fdc7de8d1f564?source=rss" target="_blank" rel="noopener">野球と勉強、二刀流で指導　山形南高生が小学生向け「Ｎラボ」(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 10:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/141a161e292549ca8e4e3d62840a4490d373eb83?source=rss" target="_blank" rel="noopener">「生と死」、土門拳の哲学に触れる企画展　酒田の美術館で開催(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 15:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/08d8f92849a605eb5007150153abe439a7690002?source=rss" target="_blank" rel="noopener">「第九」歌声高らかに　山形で年末恒例の山響演奏会(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 09:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/db3a933e4e5bac7d45a8fbf012d0945a06b5c151?source=rss" target="_blank" rel="noopener">正月彩る葉ボタン、山形で出荷終盤　(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 09:52</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7c86cb4881669451e14361c834e19212ab6ed0d8?source=rss" target="_blank" rel="noopener">魚粉がまさかの甘いクッキーに！　鶴岡・加茂水産高生が菓子店と商品化へ(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 09:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8ec4f4ac4b8ccb83e419096e360516cf3ebd2f26?source=rss" target="_blank" rel="noopener">クルミ材のペンケースがウッドデザイン賞奨励賞に　酒田の奥山さん制作、木の「味わい」生かす(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 08:48</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d3ce4ff9f84f940a32b8c3b0f7bdd68fce6288ac?source=rss" target="_blank" rel="noopener">帰省ラッシュ本格化、山形駅は混雑　(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 08:23</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/29abf880f5c8fa8b70a6a626076dcf3e2d91a98c?source=rss" target="_blank" rel="noopener">フラワー長井線「ダリア号」、惜別のラストラン　36年の歴史に幕(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 20:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c547b57dc3dc44c2275a8df27bb9f8f8de2f0940?source=rss" target="_blank" rel="noopener">山形署、警察業務に協力の13個人9団体に感謝状　ヤンバイダーも呼びかけ(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 18:28</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/33baeab0ece19a22ea1c7d3dff1521b5c033fafb?source=rss" target="_blank" rel="noopener">「お姉ちゃんと協力して作った」舟形でしめ飾りづくり講座　親子が新年への願い込め(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 17:29</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8d90d847621cfa65cfc294a6200eea2cdbd9ba4d?source=rss" target="_blank" rel="noopener">軟らかフレンチ、作り方は？　酒田で嚥下調整食の教室、シェフから学ぶ(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 10:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/55bfc8a832a6c45e9728cdf6c5c04d824c3aafb9?source=rss" target="_blank" rel="noopener">「持続可能な観光実践事例」に鶴岡市手向地区が２度目の100選　羽黒山のスギ並木保全など評価(山形新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 10:49</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

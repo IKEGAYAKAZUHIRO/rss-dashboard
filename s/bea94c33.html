@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2027-01-02 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">HTB北海道ニュース</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/htbv/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ac559e66c6f5b65615df73809a717050e5dc10b1?source=rss" target="_blank" rel="noopener">大みそかから元日にかけて 北海道で死亡火災相次ぐ 釧路市と倶知安町で計２人死亡　(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 18:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fa168f19349df6e4ce530f8c5b7fb730aa1a7c3a?source=rss" target="_blank" rel="noopener">初日の出を見たい…荒天のなか納沙布岬に５００人集う　北海道神宮には初詣の参拝客が手を合わせ願いを　(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 17:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dceba6a21b2cc0cd328a451ff11b5f3c6b875c9b?source=rss" target="_blank" rel="noopener">増毛町は「２０ｍ先も見通せない」視界不良に 北海道各地に暴風雪警報 ＪＲ北海道 あす３８６本運休決める(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 17:29</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d36050a69f2c9d6ff519c3ac4a32a39df766d120?source=rss" target="_blank" rel="noopener">岩内町 ５人死亡火災の身元判明 ６歳男児、１７歳少年など全員が住人家族　北海道(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 17:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ca9e325e1e78dbd30bc503d57fbb5675058f8e8d?source=rss" target="_blank" rel="noopener">暴風雪予報のなか 年賀状配達の出発式「危険を感じたら無理せずに…」 配達員に呼びかけ　札幌市(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 12:49</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2db8bf87295b75fd076fdbd0aa7ea0fc0d5677b4?source=rss" target="_blank" rel="noopener">「これから家に帰ったら…」雪に慣れてる道民も不安な暴風雪予報…JR北海道は特急など３００本運休(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 12:44</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/80accae09b60a01e4208dbcd45326b266ed2a17f?source=rss" target="_blank" rel="noopener">「建物から煙が出ている」 北区・新川の事務所兼工場で火事 建物内は誰もおらず けが人なし　札幌市(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 19:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c6b7adfc64c984e098f3669251c7c814873627b9?source=rss" target="_blank" rel="noopener">大みそか恒例 ジルベスターコンサート！ 釧路市出身のトランペット奏者 児玉隼人さんも出演　札幌市(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 17:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/abe617f2cffe81912c3f57b9808fbbc9f0879f7e?source=rss" target="_blank" rel="noopener">北海道弟子屈町　隣人への強盗殺人容疑の女 なた以外にも&#34;複数の刃物&#34;所持か 黙秘続ける(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 17:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a00105cf8a787c99fca94bc0b139c24e99f637fa?source=rss" target="_blank" rel="noopener">天候不良などで新千歳空港発着３４便欠航 1日は猛吹雪予想 JRの運休も増加予想でUターンを直撃か　北海道(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 17:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a663458078ffb602a738d1d9211c865983bc87ef?source=rss" target="_blank" rel="noopener">数年に一度の暴風雪おそれ JRは計画運転実施中 １日は特急３６本がすでに運休に　北海道(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 17:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f93a8779537f4b40452372aa45e65df261190f3d?source=rss" target="_blank" rel="noopener">「一気に真っ赤になって…」昼に鎮火した住宅火事…夜に再び炎上 近隣住民も驚く 消防で原因調べる　札幌市(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 13:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/40f3111b1a736f407125f2edc0bedb7d4635acdb?source=rss" target="_blank" rel="noopener">元日から宗谷地方は&#34;数年に一度の暴風雪&#34;おそれ 気象台が会見「厳重な警戒が必要」　ＪＲは計画運休(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 13:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1cc87be70642a297257e2c3fc596322bd65946ad?source=rss" target="_blank" rel="noopener">車が埋まるほどの吹き溜まりも　元日から2日にかけて道内大荒れ　気象台が緊急記者会見(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 16:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d992932f7b9d093102f1e4618c1ac0d0f94cbc28?source=rss" target="_blank" rel="noopener">弟子屈町　銃刀法違反で逮捕した女を強盗殺人容疑で再逮捕　隣の部屋の男性を殺害し車を奪ったか(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 15:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/63e1e7e794f196ac3c5c9f6e760923856e903403?source=rss" target="_blank" rel="noopener">雪で視界不良・・・北海道砂川市の高速道路で車両15台が絡む事故　事故当時路面はアイスバーン状態に　(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 15:19</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3143ac7ff85a59304f94b2b0afbdbd4240788273?source=rss" target="_blank" rel="noopener">北海道と本州を結ぶ物流にも影響　道南いさりび鉄道が倒木により全区間運転見合わせ　復旧は31日以降か(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 15:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4596c15e5b64383776f044feb77e71e7383997de?source=rss" target="_blank" rel="noopener">初滑りに歓声　先週末の大雪のおかげで4年ぶりに12月のオープン　札幌のファミリースキー場　(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 12:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0af5ca6cc4885545d8643040c2983e948a87db0e?source=rss" target="_blank" rel="noopener">30日の北海道は石狩北部で最大40センチの降雪予報　元旦から2日にかけて暴風雪・猛吹雪に警戒(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 12:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c60c99adb6734c98859ba8db6b5ec3b4bd261217?source=rss" target="_blank" rel="noopener">【速報】捜索が続けられていた1人の遺体見つかる　北海道岩内町の新聞販売店兼住宅など6棟を焼く火災　(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 17:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dbd5179392aae6fa82314559e3467e950bdd3cf8?source=rss" target="_blank" rel="noopener">「かわいかった～」よちよち歩く姿が来園者を魅了　旭山動物園で人気のイベント「ペンギンの散歩」　(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 12:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/61c91150b8f72274176fa559d84d9dffbef68287?source=rss" target="_blank" rel="noopener">勤務先の病院の金庫から現金を横領した疑いで逮捕された職員を不起訴処分(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 12:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ac270b74ac29cdc0e32dd3a10fbb0882ef3aee0d?source=rss" target="_blank" rel="noopener">弟子屈町の共同住宅で遺体が見つかった事件で、遺体はその部屋に住む69歳の男性と判明(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 18:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8daacfeaa6f647c11ba39f54e980426bc38ff090?source=rss" target="_blank" rel="noopener">小樽市の高校で奨学金支給決定の情報を誤って当事者以外の保護者にも送信　学校側が謝罪　(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 17:38</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7e700803e24a896cdb3ae744b7da05aa27444e51?source=rss" target="_blank" rel="noopener">北広島市や恵庭市で金の延べ棒やトイレの便座などを盗んだ疑いのベトナム国籍の男性を不起訴に　札幌地検(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 15:49</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b835708aca229a3fb16130c23c2f000342e34c3b?source=rss" target="_blank" rel="noopener">札幌東区の複数の建物に火を放ったとして逮捕された女性を不起訴に　札幌地検(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 15:47</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/44452c0e333732b15493c52fce5185bba2236b33?source=rss" target="_blank" rel="noopener">高齢の女性と連絡がつかず　北海道新得町で住宅火災　逃げ遅れた可能性も(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 13:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c2b1f0cc643afbeaf00b0cebf2f69cdd41e4e3ed?source=rss" target="_blank" rel="noopener">4人の遺体見つかり残る1人の捜索続く　北海道岩内町の新聞販売店兼住宅で火災　商店街の店舗など6棟焼く　(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 13:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/61e3e0aaff13e79a67604f443e3f0f0e9b2b4ef7?source=rss" target="_blank" rel="noopener">札幌市の消防士の男ら2人を不同意性交等の疑いで逮捕　女性は飲酒のため意思を伝えられない状態だったか(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 13:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2cdce0cdb578c8abf9e78819dc04f5d089a695b6?source=rss" target="_blank" rel="noopener">粘着テープとタオルで男性を縛る…障がい者支援施設の職員２人を再逮捕 翌日にも同じ男性を縛る　北海道(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 18:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7c561aabd9c8589ee406419262c05b49a0269a04?source=rss" target="_blank" rel="noopener">１０歳くらい男児も居住か 新聞販売店で火事 ２人死亡 ３人と連絡取れず　北海道岩内町(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 18:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/01c75d14357096b46b2fb5d5e5fac6e99cb13eca?source=rss" target="_blank" rel="noopener">大雪で…新千歳空港で３９００人が一夜明かす JR北海道は２日間で１８万人の移動に影響(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 18:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1a5516929bdf0b6ce24aa911e46775cbc07722ef?source=rss" target="_blank" rel="noopener">「６人が逃げ遅れています」新聞販売店で火事 ２人死亡　３人と連絡取れず　６棟を焼く　北海道岩内町(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 12:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8ea4891bfbb242e282bb7a6696236882a212d8e5?source=rss" target="_blank" rel="noopener">陸別町で－３２．１℃ １２月の最低気温を更新 「鼻が凍っている」年末年始も冷え込み予想　北海道(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 12:38</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3def6ca11d1aeb60eca2cb0782f807e55b518e3e?source=rss" target="_blank" rel="noopener">大雪影響で…新千歳空港で&#34;シートを敷いて&#34;一夜明かす観光客 JR北海道は２１７本運休　北海道(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 12:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/02df4ad1fd0c02d23014cd7b275bb011637776ce?source=rss" target="_blank" rel="noopener">新千歳空港が 到着便の受け入れを制限　２６日午後８時まで…大雪によるＪＲ運休で 「滞留者」防止対策で(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 18:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/31ba265638d261a5e814399493f0e7ea70a2c0e6?source=rss" target="_blank" rel="noopener">お酒を飲む機会が増える年末に…警察が札幌で飲酒検問(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 18:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/959bb7b93111a44655b25211fe439def9e16df15?source=rss" target="_blank" rel="noopener">帰省シーズン直撃…北海道各地で大荒れ　快速エアポート１０２本運休など…交通に乱れ　(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 18:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a5e06ab2f78f3bcee32dab919fbb1442bcbe1eb4?source=rss" target="_blank" rel="noopener">ニュースで振り返る2026年　住宅街で爆発　人気動物園が事件の舞台に…真冬の衆院選では自民党が圧勝(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 16:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9c0b1871c3da47710c5069be38ff2a7602da9600?source=rss" target="_blank" rel="noopener">「後退した際に歩行者の方をひいてしまい…」北海道幕別町　除雪中のタイヤショベルにひかれ高齢女性死亡　(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 14:44</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/aa0a4be34712e9ad658601b07719b2dc19690ece?source=rss" target="_blank" rel="noopener">【速報】札幌市電　大雪のため26日は終日運休に　復旧は27日予定(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 13:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d436bac8db550c74e72098b3734deba1359632af?source=rss" target="_blank" rel="noopener">暴風雪警報の札幌　アパート火災で２人を病院搬送　１人は窓から飛び降りたか　隣家に延焼も(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 12:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/215c128cfc67bc8bb4afd0f912832b14e479eb78?source=rss" target="_blank" rel="noopener">北海道内大荒れ　札幌も猛吹雪に　快速エアポート運休４３本　空港連絡バス全便運休　高速道にも影響広がる(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 12:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1d4e5912d4c13ca21635f34d29192367281fbcf7?source=rss" target="_blank" rel="noopener">【速報】暴風雪の札幌でアパート火災 強風で火が燃え広がったか すべての部屋から炎(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 07:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5a1e809efb2804c0acf25481f4976e90600e138e?source=rss" target="_blank" rel="noopener">26日にかけ北海道は大雪・暴風雪に警戒　根室市と別海町にレベル４「高潮危険警報」発表　交通障害に注意(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 23:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/334d1ac69bfe16c59c9f2f1b626b1b737ea633a9?source=rss" target="_blank" rel="noopener">「北海道・三陸沖後発地震注意情報」呼びかけ期間が終了　気象庁は引き続き地震の備えを呼びかけ(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 22:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8c601c528fad6c65319a6b22e167c717c05ef8ce?source=rss" target="_blank" rel="noopener">「殺そうとしたわけではない」車にしがみついた知人男性を振り落とし…　21歳男を殺人未遂容疑で逮捕　北見(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 20:29</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b685fb462724c17f6406411dc5248c8705e84fa0?source=rss" target="_blank" rel="noopener">急速に発達中の低気圧が北海道通過へ　札幌圏で最大60ｃｍ、警報級の大雪の恐れに厳重警戒(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 16:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ca6857e7c70d5f12ea31586192a31c408d44a6fc?source=rss" target="_blank" rel="noopener">「後発地震注意情報」25日午後10時終了も警戒継続を　真冬の停電・吹雪に備える防寒対策とは(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 16:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9aeb39a6984a03ca66b1cfb5e806d7bacaaeaa15?source=rss" target="_blank" rel="noopener">冬の火山噴火に備え　十勝岳の噴火警戒レベル「積雪期」運用へ　レベル2から4へ直接引き上げも(HTB北海道ニュース)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 16:05</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

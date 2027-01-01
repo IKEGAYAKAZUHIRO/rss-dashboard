@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2027-01-02 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">Google News TBS NEWS DIG</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.google.com/rss/search?q=site%3Anewsdig.tbs.co.jp%20%28%E3%83%9E%E3%83%B3%E3%82%B7%E3%83%A7%E3%83%B3%20OR%20%E3%82%BF%E3%83%AF%E3%83%9E%E3%83%B3%20OR%20%E8%A8%B4%E8%A8%9F%20OR%20%E5%BB%BA%E8%A8%AD%20OR%20%E5%86%8D%E9%96%8B%E7%99%BA%20OR%20%E5%BB%BA%E7%AF%89%20OR%20%E5%BA%81%E8%88%8E%20OR%20%E8%AB%87%E5%90%88%20OR%20%E5%88%A4%E6%B1%BA%20OR%20%E5%B7%A5%E4%BA%8B%29&amp;hl=ja&amp;gl=JP&amp;ceid=JP:ja" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMihwFBVV95cUxNUk50QzZxZ0J2SlpJc05SN2VTOE9BX28tNDRRYWRBS0RBdXBuQ3hIdUozVFV5S28wQTdOLWJzdVhHQVo4SnNCMGM1b1FISFRLZEwtZzRYODVqUTVERm5uZWFNcEdlQ3NuQktiWGdOdVlzVXFvTFVnc0JKTm5mSXlBNzMxbHFla3M" target="_blank" rel="noopener">震度1 釧路沖 2027年01月02日03:30ごろ 地震詳細 | MBSニュース | 関西の最新ニュースを分かりやすく。 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-02 03:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMihwFBVV95cUxPZUdUeTExNjhvV2FVSjlhN2EtVnVCQXpGZWlBLXloekU0NFUzTW1sbEpUY2M3MDQ2b2RIN0VwZDl1aUkwa0FTd25ubnZURDBReERDUktLWnc5STJ3QlhvVGxzU0dUZzliNmdkV2liZnBjb2RfLWYtQkVUbVV0aC02OWs5RTh3RDA" target="_blank" rel="noopener">震度2 熊本県熊本地方 2027年01月02日02:36ごろ 地震詳細 | MBSニュース | 関西の最新ニュースを分かりやすく。 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-02 02:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE91V19MdXhwdk8wLU5ZUmhtUlFjQVBTbXk0OVVMSEQxWDVBNXVKZllfR243Q0dkYUVzT3d2LURjOU9XejZNbkFielZ4YkJLSXRTTnA1MVBoc0wxMnhOWE43ZzlHLVc4Z0U" target="_blank" rel="noopener">【関西の雪と雨 どうなる？】大阪・京都・兵庫・滋賀・奈良・和歌山 1月1日～6日（水）にかけて近畿地方3時間ごとの雪と雨のシミュレーション | 岡山・香川のニュース | 天気 | RSK山陽放送 (1ページ) - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 18:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE9ka2k5d1FKYUpmdko2UzcwdktITXNKQlVPZWU1MG42VDVmZ1JCZ0pfTU05UEIzV0xlbERJY09HcG4yd05NTU1MREdZZmppVFp5VUxwRWd0ai1jbjdBcnFZeFU4S2c4UFE" target="_blank" rel="noopener">「早く復旧を」「地元業者は限界」工事の2割が“入札不調” 行方不明者の捜索に影響も…能登半島地震から3年 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiV0FVX3lxTE9LV0VzcFZISXJvdC1JVUpraXpuVFhLREVqV3ExaXFxWl9PSEFlQkhuWDNnbHRlaHhCY19IcC1BaVN0akxPV09RUEtQTUVySkxnZFBCdjhYMA" target="_blank" rel="noopener">2027年進化する広島の街はどう変わる？エディオンピースウイング・広島駅「ミナモア」など再開発相次ぐ街のその後 広島一の高さとなる事業用タワーを中心に、広島城三の丸歴史館や新興ホテルが相次いで開発 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 17:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTFA3U2ZJNVUxZVRSTVlyTmg0U0ZMX2pLZk1IUkZybzlZaUo4T181Z044T3Q4U0Z5d2I1Vkl5OFA3MmgtN1NpNWtVUkN2cS1FZ3NKWWhGTk9iS3BQWlNFUUtTQjA5dTItMTQ" target="_blank" rel="noopener">【近畿 大雪情報】2日夜遅くにかけ「大雪に警戒」 大阪・京都・兵庫・奈良・和歌山・滋賀の雪や風は？雪・風のシミュレーション（～1月6日）掲載【気象庁・気象解説情報】 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 16:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE1LaFhBbmFIV1NFS0lCeEg5Wk1CMjZaZWxUZW5neE5FVXFjQWNHdjVMZGthX3ItdWlOTERNNno5ZW1SWGgtQXl5WTlralhqMlI5WFZNbTdFMFhiZw" target="_blank" rel="noopener">「良い職場に巡り合えたらいいな」「家族が元気に過ごせるように」 盛岡八幡宮は初詣客でにぎわう | IBC NEWS | IBC岩手放送 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 16:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMihwFBVV95cUxPdDFMY25EYmJYUXFWaHZJWTZiNE1NZWdKQWFfWmM1VlF1N2ZQakVJQUdDcFQ1YXB2cU8xdEg1VzBCNkVuTGF2eTFGdXFwSXlJUkpxSDhJTVBqdkVRS3hsQ3BIQVpYUmx5Nkc3bFVzclFXRDREbGN6RE9tS0xLNXdKZ0RDbTV4RUE" target="_blank" rel="noopener">震度1 橘湾 2027年01月01日14:03ごろ 地震詳細 | MBSニュース | 関西の最新ニュースを分かりやすく。 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 14:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTFBObm1FMDlTeV8zeUVBeE11UjFHenpKQ0FrTVpmblRxNzY4YnVTaXBzdmd1NFUydFFUbWxVc2VBbUtLeE9GeS1NR3AxZDlqNDVrbHBzYVNRTXhwT2h4d1JWa09mYnVTSXM" target="_blank" rel="noopener">「大吉出ました！」北海道神宮に大勢の初詣客 根室市では0℃の寒さに「裸参り」 紋別市の初日の出クルーズにはアザラシが姿見せる - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 13:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE5KcUxvQlBVVUo2RWtKQ2JLeVRsZEwxbEVyMm9HQzlMZUd5Nm1ZYlpnMXFMN2pXbkQ3R25GOGVoRnFRaGo3LTdHMTU3X3FmcTJQb3JLejBHTS05Zw" target="_blank" rel="noopener">ホテルや貸別荘が点在するリゾートエリアで火災 2階建て住宅の焼け跡から年代不明の女性の遺体見つかる 北海道倶知安町 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 13:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE90Z05haGQ5YUlwM19BMllDX0NRel92bU9KUmtqVXF1QmgxWk5oMFBSVmk3YzFHOXduaTZfb0pCUF9kdi1xQkl1bjFKLVduLXkzUlBjVnZuQ2tRdw" target="_blank" rel="noopener">大みそかの夜に北海道釧路市でアパート火災 2階の焼け跡から年代不明の男性遺体 他の住人は全員避難し無事 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 12:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiY0FVX3lxTE55ZjBjMy1SeTd6QW9EOHVablZ0ckJIRlQ4RTF6clphMGZMcFRsWHZKc0Yzb1BUVmZfSE15YUpfWmRQYmNDb252MXc5c3QwOE9VVEN4cGdtcFNNQ0RnQmRobmVRTQ" target="_blank" rel="noopener">【関西の雪と雨 どうなる？】大阪・京都・兵庫・滋賀・奈良・和歌山 1月6日（水）にかけて近畿地方3時間ごとの雪と雨のシミュレーション | 岡山・香川のニュース | 天気 | RSK山陽放送 (2ページ) - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 12:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTFBaTDBqMi1fdFZHazR3cU1WaFRyVjhpSFJRNDh6Vm8zemJWeXA1VHo5UzFqYUhNak1rY3VJcXZwTDNkS2NaRlZ5MW51a0VVMTBBMlVZLVVreE9Pdw" target="_blank" rel="noopener">最上稲荷で年越し・初詣「皆が幸せになるような一年に」 三が日で約60万人の参拝者見込む【岡山】 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 11:49</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE9yWHpEWFVMQmFpNHF1YndRT3VPeEczZ2hsSk1kWWlYMk5QRElsUnB5cW1mOFdqMzlvajlfY3pCeVpWN0gxem9GZWY1dWY3TER3M0FOMmwzQ2tFc3lZU0duZlNLUUZRV2c" target="_blank" rel="noopener">【暴風雪警報】北海道・留萌市、増毛町、小平町などに発表 11:12時点 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 11:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE5JRVRGX0Vua3BLZGFHWVlIbmRVOVo5UEVQY0ZEeWkxMlNIdXZhUExRRmlpaDNOcUVNV1JmT0hKOGtFOFFhM3VsWnh1UHpndl9JMHljOU1vN003eEpaaW9lU1lMLVJhU2s" target="_blank" rel="noopener">【暴風雪警報】北海道・浦河町、様似町、えりも町に発表 09:51時点 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 11:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE1mVEtnTFlUWHJiYy1wZzdUYWt3SnVadmNJMjZLTWc2c3hUNUdaOEJvbG5Za1JpLVhqTDFaZ01KOUJEVXhNTWhBMXg1aFdSTEFMQUFDd0JReERHSkIwekxVSmUxOThEcG8" target="_blank" rel="noopener">トランプ氏、米国に新工場建設の自動車メーカーに関税優遇措置 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 10:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE4xbWczcWljaFdfZFBORXp2ZERUWkEtR0hlRnVqSGZUcERzaUpDRHNrcy1FQm9mMTd1QTBNSm5IcFRGd1JCV19XQ2I5NndQclVlMmhKeHRBeG43eDFaSTdOdE9Td0pCSEU" target="_blank" rel="noopener">【大雪の影響】米子道 湯原IC～米子IC「予防的通行止め」開始【1日午前10時現在】 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 10:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE5Cb2Y0dGtoRHJXSnd3S1FNVDNRWkRvMlVQbkIzUG42SnpYd3kzUGNsYkJNbll6OUZyLTdCdE9rUVdmblBWMlF1NTVRVVkweGk5M1lTUzlqR0c2QQ" target="_blank" rel="noopener">独居高齢者は2040年に1000万人超へ…“ほどよい距離感”で孤立防ぐ「高齢者シェアハウス」自由な暮らしを自分らしく謳歌 面会予約制の施設から移った男性は孫とのふれあい楽しむ | MBSニュース | 関西の最新ニュースを分かりやすく。 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 10:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiuAFBVV95cUxQa2VzRWVLLUhDN0loQ3JmcFJUUm0yaklUcjdEMFVJNHlCcS14U0VQZUM5dVZ0LXg4MWxKelk3bmRxODBUc1NfdVFSOW42SDRRNUh6U1MzU0wzSXlENTc0OEpKNDJ0V1ZBT0tpM0swZlFpZmlBQjh0R1FuOEd2c1dpUnRNbl8yN2ZGOExwcWpSSlNQVTM2UnZnYmVnUmo3RmI0MWV6bnVtMVV6cDVDQkNldTVkZVRFVTdR" target="_blank" rel="noopener">MBS編集部セレクト一覧 深掘りDIG (21ページ) | MBSニュース | 関西の最新ニュースを分かりやすく。 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 09:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE0wUG9DQUw4WDNDOGlMaXVGb2UwZ2FCMW04ckRONnhYWkZVcDh4dVNTZjdrMmNQT3BGOXR0ODRleV9sZS1qbDNWdEx5UDgyUElxeVVWNks5bWZaZ21KU0ZySVM4ekxPVmM" target="_blank" rel="noopener">餅の窒息死亡事故「正月三が日」に多発 高齢者や子どもは注意を！サインは激しい咳 飲み込む力が弱くても…みんなで楽しめる代替食材とは | MBSニュース | 関西の最新ニュースを分かりやすく。 (1ページ) - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 09:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE90QkZ5S3psM0JNRkFCR3RYYW9EZ3NsRTUxZE9VaGowSURJQmF1VjVLLV9BMmpIYnFUanJWNWdzcFhTMmYzcy1nU2pKWmNRSVVpMWd4dUJGSEZremNQZXVDdEtSa09CZTA" target="_blank" rel="noopener">2階建てアパートで火災 火元とみられる2階の一室から年代不明の男性の遺体見つかる 他の住人は全員避難し無事 北海道釧路市 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 08:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE9FUEtaV2VUbFZGS3lUamg0NEdUaXR4bUxlVnZrbGd4VzNNR2U5UGdQbjZ2UlhXdURRS0VKUHhiTmc4Z0daWEdwaFBlNHNkVXhOYzBmdzRMRktKVXJRS0RXUmlXN2FCLWs" target="_blank" rel="noopener">北海道神宮で初詣 | 北海道のニュース｜HBC北海道放送 (1ページ) - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 08:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE5DcjgxMWxzeWY0UWdwa2xCNFJfalFxZzFTWlZmQ0diVENWRmp2TzVNMFJVdHJBYnBWWWY5UE1RZ0QxTW50N3h0TkIwTVBDdzRoSlR3MmJqR1pIQQ" target="_blank" rel="noopener">ボウリング場で10代～20代の男女12人がのどの痛み訴え病院に搬送「粉っぽいものを吸った」と通報 徳島市 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 08:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTFAxTkN0Z2FRZXlod2VjUHlKcWZ0N3BiUWprTFg3eEh3ZG80ZHFjVmRBaWptcHhGZFdVVUt5MlJJWkl3LWE2Um1mbDd6OU00N1FXUk1jSUdkQ2VQZw" target="_blank" rel="noopener">【JPCZ】北陸で24時間100センチの大雪予想も…集団立ち往生どうする？JAFに聞く一酸化炭素中毒対策・燃料切れ・鍵の鉄則 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 06:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE03TGFvRXBPOWJ5QTNvYmJOZl9GVmRIcVF6ZWJ1NWN2NzJTdFBQUmt5Qmt1N2ZjODk1dVktNXhUR1dCd21DOURpQzV6U21ocjd2bXBHVVhDMUgxUQ" target="_blank" rel="noopener">「妻を殺しました」大みそかに71歳妻の首絞めたか 72歳夫を殺人未遂容疑で逮捕 妻はその後死亡 京都・西京区 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 05:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE9iUHNVQlFBR3FEUFBoTW1xREdnMVFFbTRwbC1mbnlQeUduRkU1Ujc3aU1fRXRDTTZpNU5SUjlUOFVfbW9VZVBKN2xkVm93QUJDa2hwTUdHMTFOcW5PaEc1eVh6U1p0MlE" target="_blank" rel="noopener">「“永遠の万博”に…」工事進捗は12％、依存症対策は？ 2030年秋開業「大阪IR」の現在地 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 00:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE5nc0J4d2wyY0Q3N3I5N2JEVmRhejBKejVDVWdmVk10SHo4Q1pDaVpEcU5hbnJaWXF1am81SXBhUU1RVG05N2loRmVXWURYb3JlUVYxMmZZM2d6UQ" target="_blank" rel="noopener">「“永遠の万博”に…」工事進捗は12％、依存症対策は？ 2030年秋開業「大阪IR」の現在地 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 00:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE9rTG9DR1IyN1BMLVFjNEtqdWl0bmtrbHpRTmFVTDZLRElSYXNTbk5NQzZJWERJZ1Q5MW1mUTZybFljb1hpa2ZkYUFTbXFKTzlrSHF3U0lTaFItZw" target="_blank" rel="noopener">【全国高校ラグビー大会】2回戦は常翔学園、東海大大阪仰星、大阪桐蔭の大阪勢が苦しみながらもベスト16進出 天理、報徳学園は快勝も...京都成章は中部大春日丘に無念の逆転負け 激戦必至の3回戦の組み合わせは? | MBSニュース | 関西の最新ニュースを分かりやすく。 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 19:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTFAzV2hoR0NuS04wY2EtdVd2Z0hzSnpKQmNOekRiUmZFRDJWOVZYV0pUZGRUY0tvOG5hZTlqYk96SEpOckVuSlRfZFlJT3ZFUk9VMmo1MXdSaC1WbDRvaTJjc1ZKbW5CMVU" target="_blank" rel="noopener">【全国高校ラグビー大会】2回戦は常翔学園、東海大大阪仰星、大阪桐蔭の大阪勢が苦しみながらもベスト16進出 天理、報徳学園は快勝も...京都成章は中部大春日丘に無念の逆転負け 激戦必至の3回戦の組み合わせは? | MBSニュース | 関西の最新ニュースを分かりやすく。 ( - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 19:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTFBPaUVDc0RlV2xEbGRQUDhuN3kxaGhVOTJ3VjdsN0l3SjRXME5ybUlaNWtMWVVSUXFPbzlvYVZrZ3oxZjV5Ti05OUlVY01YMEN3SjFLMGRPTE9kZjlWeXdyVi1yVDViNUE" target="_blank" rel="noopener">【2026年ニュース1位】｢3歳女児、遺体で発見｣携帯電話のニュースで知った娘の死 ｢名前を呼んだら起きるんじゃないか…とてもきれいな姿でした｣【娘を奪われた母の言葉②】 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 18:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE1WYkF2cjBzZUozd1VhLVZ5aFRlN004LUx6bVFzcmRsYjlueFZmWm5oV08tczhwS1pCTDhHd3RfcDJnRHFjOE82RC1QV2JnZ0FnaVBSLThoSDVSVjdGRXVJelBMRnY3WjQ" target="_blank" rel="noopener">【2026年ニュース1位】｢犯人よりも親の方が悪い｣｢ざまあみろ｣3歳の娘の殺害を伝えるニュースに書き込み メール･SNSでも｢傷つけるんじゃないか｣一度見直して【娘を奪われた母の言葉④】 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 18:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE5EcFJRM1Myd2NPRkl4M3REYi12SkNPVVpXSkp0UE5wbmtKVkFiZHR2QTE4NVBlRzQ5UjBBRHRDQkpBU0dhaFJPdzJQQlh2azRzdVRFcElDdnJDUQ" target="_blank" rel="noopener">【食中毒】和歌山市内の飲食店で客11人が下痢や嘔吐 鶏すき鍋やタタキなどを提供 店を3日間の営業停止処分に - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 17:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiY0FVX3lxTE9ZdUxZWW90d2RhME9oWWdob09qN1Y4Qk5tbE52UTh3cF9Eel9FbGMyXzh2VHczbXFGSjgwN2xRMEUzSkpQckpGandGUnhJYzh4V1FoTVpLRDhyWkVLczZtWFM0RQ" target="_blank" rel="noopener">【食中毒】和歌山市内の飲食店で客11人が下痢や嘔吐 鶏すき鍋やタタキなどを提供 店を3日間の営業停止処分に - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 17:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE9OUlRjQ2dmaEVuWmRzeGhGZ09GdFVyUTByZWd5eHJCdU1vNUpuWjVzSy1nNS1nU0hIMV96ejBqVDlSN2hVMktLZmtOdVZhZVA4dms1c2NaZkRkdw" target="_blank" rel="noopener">共同住宅で爆発 カセットコンロのガスボンベを正しく装着しないまま点火か 70歳男性が顔面やけど、2階建て工場でも【札幌で火災相次ぐ】 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 17:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE9fZ1FHNDJsQVFvZlhHT0x3d3BUR2ZqN3Q1TW5IQ2dpajRSLWRfOFU2Ui1qOENnUUxETzUxbktTUXJkMDV1Wk9XcHMxNTIwaUc1Umo1ZFRoS01iVmRYajN5dHNTTWUtV3c" target="_blank" rel="noopener">【全国高校サッカー選手権】長崎総大附属が山梨学院を下し２回戦突破！キーパー田川の鉄壁でPK勝利 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 16:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiW0FVX3lxTE1EYnpLY1IxQm9XdlhPWVFOakg4NnZvSjhYTWRiTGotbGVoaDF6QzI3V0V4RkVwSGhDWm1ySFJoTV91WXo4NEwxU2JwLUtnVmw2YnAwVTRHWldEYms" target="_blank" rel="noopener">雨の大晦日にぎわう年内最後の「木曜市」年越しそばは午前10時でほぼ売り切れ？年明けは1月3日の日曜市から【高知】 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 15:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE5vUUNtaHEzdXBjem5rTFk1bEMxb0JoeTRtNmtZYzJKZDZUWWhzUzZvS2RycThDbmZBRHowdnY0SHRhY0lvLXdudnVldnRwM2s5OFliOGQzVkRsUQ" target="_blank" rel="noopener">大型トラックが歩行者をはねる 歩行者の50代男性が死亡 京都・京田辺市 | MBSニュース | 関西の最新ニュースを分かりやすく。 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 11:23</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTFA4N2NsaTktWEJiNWdvdnBIeG5IMHVBbEs2eFR6bHRZRXJSVFllQngxRk5KT3NhQUo5WjItX0lyODFYQjduOFdGU21wY0dhS0w2TUlHZkVfd3ZQZw" target="_blank" rel="noopener">「酔って覚えていないなら逃げ得」飲酒運転で一生残る傷負った女性 検察側は拘禁刑４年求刑 危険運転致傷「約９割が執行猶予」の現実【後編】 | MBSニュース | 関西の最新ニュースを分かりやすく。 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 10:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE12TGVPUkYtdnZFZDJzZ2FfQ2pVd1UxVGQwV3Z2N3puVklaNEVtUnNMNi1uYXJ2UjBCUGpLZkJWdnpoNDNoTVU0c01DQVZHZ3p1QnRMcTM5X2N6UQ" target="_blank" rel="noopener">「居眠りしていたのかなと」飲酒運転で２０代女性に一生残る傷…「覚えていない」繰り返す元ラウンジ従業員の女に検察官が追及した翌日のＬＩＮＥ【前編】 | MBSニュース | 関西の最新ニュースを分かりやすく。 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 10:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE1pbUcyOXA2OXBaWVBMdm8tVXVaM19KM0JvM3FGWDZnWTIxeEZHMFIwRkJnRGIzNUFTR3gzWDB5YkljVlRFR2lVQXZvRi1xN1hlREoxbkpFRUdpZw" target="_blank" rel="noopener">夫への愛情は2年で約3割に激減…破局に向かう“別れの四重奏”に注意せよ！『産後クライシス』を防ぐ「夫婦の健康寿命」とは？【ぼちぼち子育て・産後の夫婦関係 総集編】 | MBSニュース | 関西の最新ニュースを分かりやすく。 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 10:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiY0FVX3lxTE5hMUFhcG1RYlNMX29fQkNKcmJwalVZQk1KcXlaeFlSNi1IZ1pfelJrYXF4WC1LU284NVBwa25Fc1RZdVhOQWt3bnlndV91N3ZGUTdFZTRSVjh5eUFQQ3dvVzJJZw" target="_blank" rel="noopener">【2026年話題の記事】結婚おめでとう「りくりゅうペア」がお忍びで北海道の寿司店に！坂本花織選手も一緒にミシュラン獲得店パニック「お寿司が食べたい」夢を実現 小さなマチの名店 87歳店主も大感激 | 北海道のニュース｜HBC北海道放送 (4ページ) - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 09:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTFBoUmtJRXdJemlkWHhKZXpSbXFtV3hUaUlhZVRYN3dOMWl1RjZNeHlTRGQxUVl0dVc0MkVvODB2eVJvWW0yMnZjTFdVTVZFVU4zZ0I0RC1UcF95UQ" target="_blank" rel="noopener">エアコンつけても足が寒い…『コールドドラフト現象』のメカニズム &#34;夏仕様&#34;な日本の家は寒すぎる！？健康リスク＆対策は【熱工学の専門家が解説】 | MBSニュース | 関西の最新ニュースを分かりやすく。 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 09:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE14bzVxNWFUZGtZU2Zibm8ybDd2NVpnSzlNYVAyMDF4ekc1NDVwZl9INmROemIxQnhaSDNPc1NLR1MzeFZhNDdWekNQcHByWWJSTzctYVNyRHBaQjFadFRmdF8xdkg4SVk" target="_blank" rel="noopener">【タイヤ脱落】2か月前に知人から譲り受けたセダン「走行中にカタカタ」左フロントが雪山へ 警察は運転前点検を呼びかけ 北海道旭川市 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE12RTg2NWVZeHJsY1diSFo5amhIWHB4aWtVNVc0N19TcnBCNWlSUDR3cG0wd3lvXzQweGMwVjBYcVZMQlpBR3h0bmZUekduQWdqT2lrT2poVjh6VTNFUWJYZncyZ1hCWkU" target="_blank" rel="noopener">死刑判決で終わったはずが…10年後に告げられた「実は裁判が続いています」米国で兄を亡くした弁護士が直面した終わらぬ司法【犯罪被害者と生きる（中編）】《2026年話題の記事》 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 07:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE5SR3pIT29OQnNBV0ZLYnJqcDFhSkpJNENNUGNvWWNSOEtPMXVsckpkVE9JZEN5OFJCV3YtZ0hVSzB6eXppZGhoWVNndUpBRzZTUlNHNDhpNWJ5Zw" target="_blank" rel="noopener">「何人にも償うことのできない人権侵害」植松聖死刑囚らの死刑執行を受け静岡県弁護士会の会長が抗議声明 死刑制度の廃止求める【全文掲載】 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 20:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE90RW5nbkZlNUFRSkpiaWZKRExMUDJhOHAzbEh4d0RFX2k0ZXA1U0JOc0tCVmJvalJNU0NCMncySkFZRlkwRHlwLVZzT1FBcmdDcnc3alJTX3RFZmVPOUFLcGFnelpORTA" target="_blank" rel="noopener">サケ不漁でイクラしょうゆ漬け100グラム4,500円も「縁起物だから」 買い出し客で市場にぎわう 北海道釧路市 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 18:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMihwFBVV95cUxNcml1amVxUkpQajFLTzZ0S19JRzZ6d3dMem1aLU00ZnFQOWtnaUsyWXpuUlV3Njd3Z1RvaUNRZ2NUZjlNU2xwR3oxZVd4T3FlQm4tUy1JOHppTHRZSXJEQ2d0RFhnbXdzZERtVkF2dC1BN2Q5aW0zdXpkaDdyZktPaXVDZGNZRlE" target="_blank" rel="noopener">震度1 宮城県北部 2026年12月30日16:32ごろ 地震詳細 | MBSニュース | 関西の最新ニュースを分かりやすく。 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 16:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE1lMzR1VThFR2thaHc1T2NXdkMybWYwRHJ5bmlia2FJd3FwVGhHazlKSWtkWGpYWEJrWS1zOXI5WEdFUE1KcGM1RllkQ000Z29YcDhsc2pOc2U4dw" target="_blank" rel="noopener">大きなものは2万円！魚の棚商店街では正月の縁起物『祝い鯛』など求め…朝から大勢の買い物客でにぎわう 兵庫・明石市 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 16:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE9ITnpoei0xbnpKTVhTVHBCTmNEM1lJaDNYNm5Zdk16b2FfQkxrMDdrOEFLZWwxOW5lcmRhSWdLYUttMjZLVkhVMzhBMzBsZzV0eEpXc1EyMEhqUQ" target="_blank" rel="noopener">「二度とこのような事故を起こさない」人工砂浜が陥没…当時4歳の女児が死亡した事故から25年 丸谷聡子市長が再発防止を誓う 兵庫・明石市 | MBSニュース | 関西の最新ニュースを分かりやすく。 - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 16:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.google.com/rss/articles/CBMiZ0FVX3lxTE9XZXZKVHdOaGxmaHAyNFM1UG5TQ0lzeVBIQmZjdVN4d3FSWC03Z013ZWtxcmwyMHV4Vm03Zkt2TjZLYUZBVW12OEtRaUdmN1Etc21hamFmVTFncjhJcFZWQTFCeEJMejg" target="_blank" rel="noopener">北海道で最大震度3の地震 | 北海道のニュース｜HBC北海道放送 (1ページ) - TBS NEWS DIG</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 15:40</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

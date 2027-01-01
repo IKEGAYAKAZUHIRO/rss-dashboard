@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2027-01-02 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">Web東奥</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/webtoo/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/33da02890e921c60fb827305afc06a55d2a32fea?source=rss" target="_blank" rel="noopener">日本航空、2日にさらに8便欠航(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 22:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/76de173d65140b148a5edea3487d716a605f5475?source=rss" target="_blank" rel="noopener">青森県内で鳥インフルエンザ疑い事例／県発表(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 22:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/de76ca423ec53464f5108b660a6aa3a46e7b0008?source=rss" target="_blank" rel="noopener">日本航空が2日午前の羽田便欠航／青森空港(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 18:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/08d945b835d18784e4f810b89e2c9e217d89b6ce?source=rss" target="_blank" rel="noopener">元日から青森県内で降雪　交通機関に乱れも／2日も強い冬型の気圧配置(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 17:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/67cfd5ebfb8f6017acbaf82454f69ffbda448845?source=rss" target="_blank" rel="noopener">元日恒例　年賀状配達始まる／青森で出発式(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 13:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dd840c5f1f69f09c1c491f57fb2d1d07a4e40497?source=rss" target="_blank" rel="noopener">めぇ～いっぱい幸せな年に／青森県内各地で初詣(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/db94ff2ead77adddcb9590c53ff687aa9ed0327f?source=rss" target="_blank" rel="noopener">青森空港発着　ANA4便欠航(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 10:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7a823188ec89ec8cba0f9babce1d555d2a3fa559?source=rss" target="_blank" rel="noopener">南郷ジャズフェス　今年は8月28日(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 09:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f6b2cc59603c1f90ff0ec29dab30a42aba8f1d1b?source=rss" target="_blank" rel="noopener">豊洲の初競りへ　大間マグロ水揚げ続々(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 20:34</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/89a008ab47d9a5bbd5fb23d65d30187e511bd5fa?source=rss" target="_blank" rel="noopener">弘前八幡宮　唐門と本殿ライトアップ(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 20:34</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f3c260680e19e215ca0c10ab31210c3173642d8f?source=rss" target="_blank" rel="noopener">黒石こみせ通り周辺　新規店続々(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 18:48</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/eb614b16d950be5a482861436ff996289ebf136f?source=rss" target="_blank" rel="noopener">青森山田　初戦突破／立正大淞南を4－1(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 15:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/57174a2958c4d97a128302becd212799a7573121?source=rss" target="_blank" rel="noopener">青森空港発着　JAL2便欠航(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 13:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/48251107e03893909656e3ddb4935aeedaa69513?source=rss" target="_blank" rel="noopener">太宰ら愛した喫茶店「万茶ン」閉店／弘前(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 09:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2fc42d04924fd86f558786758ca4c3044d5359db?source=rss" target="_blank" rel="noopener">山田高主将MF小澤　けが乗り越え大舞台へ(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 18:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/68ad5469dd41e63c2a8cdbad1895178f44fa2a72?source=rss" target="_blank" rel="noopener">難病腎症の女性が腎臓病の啓発番組を制作(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 18:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/633c95cee0034f6e3f7c435262f4598400613f89?source=rss" target="_blank" rel="noopener">青森、黒石、十和田の大雪警報、注意報に(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0d9097dcf9147e9d7a3ec30d5b18262cecf34308?source=rss" target="_blank" rel="noopener">青森県内30日大雪の恐れ／青森市などに警報(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 22:49</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5bc923807145aa0458026965aadbfc11d74ca196?source=rss" target="_blank" rel="noopener">青森、黒石、十和田に大雪警報(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 21:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4e65460faeef3811ec4961da2b5c58569775aee8?source=rss" target="_blank" rel="noopener">青森県内市場・産直活況　人鈴なり(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 18:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a33935582b6453df3b2159118a1835bd958017c0?source=rss" target="_blank" rel="noopener">青森空港発着　FDA2便欠航(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 16:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c26baf226baa643fd6f8b6d97bc1f75d861049b9?source=rss" target="_blank" rel="noopener">青森市　生活道路除排雪スタート(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 22:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e42a6e6fd4e37f754798e5b5090b29930d5b9106?source=rss" target="_blank" rel="noopener">青森県内　火災相次ぎ3人死亡／県南・弘前(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 22:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c00478fe08ba03797492f02dd5d395e49ae1a1b1?source=rss" target="_blank" rel="noopener">再処理工場の新たな完成目標「議論を継続中」(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 21:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8a20e3f6f699776a5352065913367e87653c5163?source=rss" target="_blank" rel="noopener">トライアルが青森市新田に出店計画(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 21:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/31999158e139fe9e1dd21c39cada0643c260144c?source=rss" target="_blank" rel="noopener">青森市主幹　商品券390万円分受領し免職(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 21:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bfe6e389d422cdf07c477a50391e3fbd564b093a?source=rss" target="_blank" rel="noopener">青森道の通行止めを解除(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 19:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d4663b262a44cc77c91fed789dd1eab37f34df16?source=rss" target="_blank" rel="noopener">リンゴ価格堅調　2市場で止め市(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a82bd19ebc887b5715fa8cfe24ac2d292dad0a63?source=rss" target="_blank" rel="noopener">警察かたる電話発端　1559万円被害／つがる署発表(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 18:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/183ae61ed74142790532c2444a13342cb1d2dbb3?source=rss" target="_blank" rel="noopener">商品券390万円分受領、青森市職員懲戒免職(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 15:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/571ef3cb663261e768ae7b3b87ef7da6dc44f134?source=rss" target="_blank" rel="noopener">再処理工場の新たな完成目標　年内公表断念(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 14:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/74bc3d636e48be814a553f771078512f9fcc1f66?source=rss" target="_blank" rel="noopener">青森山田高、初戦敗退／全国高校ラグビー(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 12:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/eff6e90d5caa3573ed58108bf6574b257598ad45?source=rss" target="_blank" rel="noopener">西武・外崎と成田が野球教室　上達のこつ「楽しむのが一番」／青森県弘前市(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 09:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3b4c84dd94867a4ee56a12340bff7ee9c9750602?source=rss" target="_blank" rel="noopener">出・退勤自由、「自分らしく」働きたい人支援　2年で登録300人／Rashiku（青森県弘前市）(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 09:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0da5e549792993643ff66b138f76bd4877bbd892?source=rss" target="_blank" rel="noopener">全日本ボクシング、秋元（青森山田出）V　世界選手権代表に(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 09:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d8d84b8bf8802f8d39ec4f7529b5e7b64d6b5bcd?source=rss" target="_blank" rel="noopener">弘前で住宅火災、女性の遺体発見(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/37697bf8ef8f3d90347a0306ea151b265b589e8d?source=rss" target="_blank" rel="noopener">勢力逆転　与党過半数、野党は半減／板柳町議選(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 22:49</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/91d07f74d7013e1e4b0ef3af75b51c1bf92ef57c?source=rss" target="_blank" rel="noopener">八戸市白銀町で住宅火災　1人死亡2棟全焼(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 22:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/63a4fdf56de12b1207dc891382d1281276786963?source=rss" target="_blank" rel="noopener">「独自のエンターテインメント」現地で説明(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 22:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c6016db43f004a42582b89bbee00ec1c73fb0ae9?source=rss" target="_blank" rel="noopener">青森市長島「スーパー丸大」大みそか閉店へ(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 21:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/933b693d3e0527e16f1c3a0f0e4b48f76c90684f?source=rss" target="_blank" rel="noopener">青森県内全23観測地点で「真冬日」　断続的な雪、冬本番(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 20:19</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e8d218286470fef3e87f5cc1e38b7704f670048f?source=rss" target="_blank" rel="noopener">与党勢力7人当選　過半数／板柳出直し町議選(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 20:08</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/01a554851c63023deb057b7b3f1c07e902ee9198?source=rss" target="_blank" rel="noopener">暮れの制作懸メェ～　龗神社（青森県八戸市）に三社大祭のミニ山車お目見え(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 17:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/53c018611e4d70099615cb319cdd1d2cf0dd4a07?source=rss" target="_blank" rel="noopener">青森県弘前市・土手町の人気飲食店「パブ　グランパ」、若き2人が事業承継　1月8日営業再開(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 09:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5031bc2241aa43d2e43595baff2023e966850960?source=rss" target="_blank" rel="noopener">メェ～いっぱい平和願う　青森県八戸市・御前神社に大絵馬奉納　31日に「午」と付け替え(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 09:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/20acbbbc6630c756a63053a76c24a81d6abe908d?source=rss" target="_blank" rel="noopener">青森市の除排雪、重機オペレーター確保課題　夜中の過酷な業務、進む高齢化　業者「なり手いなくなる」(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 09:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cd2e0479a08cd7483d9b1d8bbdcf0a15ac3ee968?source=rss" target="_blank" rel="noopener">青森県内厳寒　雪に強風も(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 21:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2fe4fa31c3be2143c0750c53241105274a6d99f4?source=rss" target="_blank" rel="noopener">八甲田スキー場　1カ月遅れでオープン(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 21:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5e6b6250ee64d72f1b850dafd10844404ae4578f?source=rss" target="_blank" rel="noopener">新幹線改札、再会に笑顔の花咲く　青森県内で帰省ラッシュ始まる　ピークは30日、Uターンは1月3日(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 21:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/172417d5ad64ebc03d785a5b1ddedf9e0438efb4?source=rss" target="_blank" rel="noopener">青森県板柳町の出直し議会選挙、27日投開票　大勢判明は午後9時ごろ(Web東奥)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 20:57</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

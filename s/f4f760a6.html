@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2027-01-02 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">千葉日報オンライン</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/chibatopi/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6dc68e0c45f288329892079e6f02e8b1118b77b5?source=rss" target="_blank" rel="noopener">「神崎お祭りフェスタ」　夜空彩るランタン(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 19:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c4f02ccb0492db4a094f4dd905ff785ff9333825?source=rss" target="_blank" rel="noopener">【速報】千葉県内3560軒停電(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 17:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c8386bc79e05446b3e31354c482ac23a76f5fc1b?source=rss" target="_blank" rel="noopener">【速報】関東で地震　M2.2　震源は茨城県北部(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 15:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a165c98d44c2f9304ba17fdc60e0cd1efe94640b?source=rss" target="_blank" rel="noopener">心身清め新年迎えて　香取神宮で大祓式(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2b28fda08d60c89bc819ce2510f9793678a307da?source=rss" target="_blank" rel="noopener">流通経大柏、飽くなき挑戦　快勝3回戦へ　サッカーの全国高校選手権第3日(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8ec460cd36736742444d89f45b197fb07a904b1a?source=rss" target="_blank" rel="noopener">「パンチお別れ会」2月6日に　市川市役所、写真や映像で(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9dd19369392e6c8d26efc18ea1d3994011003300?source=rss" target="_blank" rel="noopener">鴨川に定着「病院ユニクロ」　着替え、退院時の服はお任せ　院外からも意外な需要(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 19:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a210a3f439eaace5e0b77a9e16efa3d2f35e2ae3?source=rss" target="_blank" rel="noopener">国道16号交差点、路線バスにはねられバイク男性死亡　柏(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 12:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/796700f750fa5d05c8d713a3a3afd37542eced2a?source=rss" target="_blank" rel="noopener">国道127号、自転車の高齢者はねられ死亡　君津　容疑で18歳女性逮捕(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e9e6a475a7798c05b3fd193acf9cc8c36dcfc434?source=rss" target="_blank" rel="noopener">柏駅東口再整備　市、所有エリア先行着手　31年度着工目指す(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 20:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bc8fe9917702fd9662ef389c2fe699992e257388?source=rss" target="_blank" rel="noopener">2メートル超の木の枝で女性殴りつけた疑い　市原、アパートの廊下で(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 19:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bd99bc343df5c440b5992b38d406c189a405f3e4?source=rss" target="_blank" rel="noopener">多重衝突4人死傷　1人からアルコール検出　千葉市美浜区の市道(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4cbde16dfb6a6dc0aeca3293c6995d83a6f7c453?source=rss" target="_blank" rel="noopener">懲戒免職、過去10年の最多に並ぶ　千葉県教委　処分の指針、一部改正も(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/174b7e62a2fd0a85bbe3c29533db8f4c39cb95af?source=rss" target="_blank" rel="noopener">護摩札3万枚お焚き上げ　成田山新勝寺　年の瀬、御利益に感謝(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 07:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2839822bd47b2019563fd187bf38c257640e6ded?source=rss" target="_blank" rel="noopener">電柱に衝突　酒酔い運転の疑いで男逮捕　成田署(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 19:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/35d268ff2530bd0e96e7d3d3bd98e01af260bd4b?source=rss" target="_blank" rel="noopener">ヒツジが描く「羊」　200頭、干支文字に挑戦　マザー牧場(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2b073896c77844fa406929081abf6a332108f3ec?source=rss" target="_blank" rel="noopener">酒酔い運転容疑、男逮捕　当て逃げもか　柏署(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/83e40037b3bb1efab907de5e0b3549b95460e22a?source=rss" target="_blank" rel="noopener">わいせつ疑いの男性市議を不起訴　千葉地検松戸支部(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 08:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/17fbb77d0c18b8a1f699be0fb617aaa3de6ed1f7?source=rss" target="_blank" rel="noopener">住宅浴室に子ども含む4人の遺体　浴槽に練炭、千葉県警捜査　千葉市中央区(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 06:14</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/de4f14c31383fa9dff4ac341f684dcba4d193ccf?source=rss" target="_blank" rel="noopener">アンバサダーに女性ボーカルグループ「リトグリ」　車いすラグビー日本選手権大会　テレビドラマ挿入歌きっかけ(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 19:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dc8ef6a7eb1ed7a313fd3575016675c40e51c732?source=rss" target="_blank" rel="noopener">【速報】関東で地震　M3．3　震源は埼玉県北部(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 14:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/789feafb76179bcb1e4deb43505d639551c5fc65?source=rss" target="_blank" rel="noopener">京葉道路で車逆走　80代男性運転、7・4キロ　料金所手前で「金なく帰ろうと」(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 13:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5b6f5198a78ccf1d89ba0d71af3f8a39e00b49ac?source=rss" target="_blank" rel="noopener">トラックと軽ワゴンが衝突、男性1人死亡　富里・国道296号と市道の交差点(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 12:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f2470f11d2ffbd6cab4f4d70170e4e30991c3f49?source=rss" target="_blank" rel="noopener">関東・東北で地震　M3．8　最大震度3　震源は茨城県沖(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 09:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1ae09af82d886bcb4e0a5bbc9a0f7435524cdae2?source=rss" target="_blank" rel="noopener">「寝ていた男性に気付かず乗り上げた」　国道6号、男性はねられ死亡　松戸(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f33fd4e9e414011e2a054978c963221ec5da4c8a?source=rss" target="_blank" rel="noopener">【速報】成田市長に小泉氏6選　投票率は過去最低29・89％(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 22:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f7882e61987824525c06cdab47b03c9336930609?source=rss" target="_blank" rel="noopener">【速報】東庄町長に向後氏初当選　一騎打ち制す(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 22:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/77f47ef51069116e0ecdf88baa56082be06dd9a3?source=rss" target="_blank" rel="noopener">新湾岸道路、千葉北西連絡道路に高まる期待　アクセス、物流機能向上　産業集積広がる可能性も　千葉県内道路と経済の関連　ちばぎん総研調査(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 20:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5851d5b158abf1d745c55c28ed1b4819a62eab34?source=rss" target="_blank" rel="noopener">祭り資金444万円着服　30代職員を解雇　銚子商議所(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 19:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7105bc1c5202f596e2ce5affcc0e4f775c8a8830?source=rss" target="_blank" rel="noopener">「歩くのが面倒だった」　無免許運転の疑い　習志野(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e9a0e09ed638b47d91434600874bd1602a79630a?source=rss" target="_blank" rel="noopener">「知らない男が入ってきた」　女性宅に侵入しわいせつ未遂疑い　千葉中央署(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/316713624bc675a6f26cc2d9b41d77a8b8a36780?source=rss" target="_blank" rel="noopener">【速報】関東で地震　M2.5　震源は茨城県北部(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 09:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/42fa1588c637afb4e16c715f5c602c5818ec0611?source=rss" target="_blank" rel="noopener">ふるさと納税代行会社、返礼品業者に未払い相次ぐ　千葉県内の複数自治体で　木更津市は費用返金請求(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3448a1f328224f601ebaf5bad3e7d3420a8c66fb?source=rss" target="_blank" rel="noopener">銚子バイパス全線開通　37年越し、利根川沿い残り3キロ完成(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 20:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6c80b43d0629e719e7460363aaa6d03acf6b58ed?source=rss" target="_blank" rel="noopener">外国人市民も防犯呼びかけ　四街道署が年末警戒出動式(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 19:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7f5d25e68198bdbbc1febba71f82b07da505d7f7?source=rss" target="_blank" rel="noopener">【速報】脱線の京成押上線、全線運転再開　27日以降は平常運行予定(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 17:33</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c944899161cf6c7282ebc53159a7886a5481d7a9?source=rss" target="_blank" rel="noopener">【速報】関東で地震　M3.4　震源は千葉県北東部(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 15:23</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/11993efb9862008d1b34132cf0c49189edcff9e0?source=rss" target="_blank" rel="noopener">勤務中に性的行為　消防司令補ら停職　野田市(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d97667e877f176e64efc4a767b5d57c80643a597?source=rss" target="_blank" rel="noopener">交番勤務中に職務放棄　「外に出たくなかった」仮眠室で不要な休憩　減給処分、日誌に虚偽も　千葉県警(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b624159f9deecede564922397f08907c64e20805?source=rss" target="_blank" rel="noopener">帰宅困難者の一時滞在、タワーマンションの「ブリリアタワー」指定　2階ラウンジなどの一部　千葉市(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 08:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/81ec0631d498d21a1406fded7f1cd1ddf196489f?source=rss" target="_blank" rel="noopener">指名手配犯14人逮捕　詐欺や窃盗、薬物関連…通報きっかけで摘発も　千葉県警、捜査強化月間(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 20:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/841a64292672e7ad90b5762cdeb83fe7c4c99579?source=rss" target="_blank" rel="noopener">メリークリスマスなっしー！　ふなっしーサンタ、児童ホームにサプライズ登場　船橋(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 19:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ba736a9c650e11c2ea13a0d42f948709ed31910e?source=rss" target="_blank" rel="noopener">【速報】千葉県内で急な強い雨や落雷に注意　気象庁(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 12:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/436989165f236c75ad483359b27b8432f20003aa?source=rss" target="_blank" rel="noopener">輸入菓子から禁止添加物検出　千葉市、業者に回収命令(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 12:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8a27fe3dafe2dbeebc0cf01e13fb8e629e188741?source=rss" target="_blank" rel="noopener">【速報】関東・中部で地震　M4．3　東京、神奈川、埼玉、千葉、静岡などで揺れ　最大震度3　震源は神奈川県東部　地震が及んだ地域人口4180万人(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 08:18</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b26929f43c596ffa62d8b845a7ce95440f03f9a8?source=rss" target="_blank" rel="noopener">関東で地震　M3．5　震源は茨城県南部(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 08:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/047ee1a533856bad9983348c23e0cb5b98b2a5e7?source=rss" target="_blank" rel="noopener">千葉県内3行金利引き上げ　来年2月から普通預金0・6％に(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c1e992fc2e849f501c86dbcaee3bc64c67edc96d?source=rss" target="_blank" rel="noopener">勤務先の営業秘密を不正入手疑い、中国籍の男性社員を書類送検　研究情報スマホで撮影し複製か　千葉県警(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 20:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f343c52811a9ce8d7cc870d6e8ea9b24ebd5b73c?source=rss" target="_blank" rel="noopener">冬の彩り　マクハリイルミ　1月31日まで　照明器具一新、さらに輝き(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a93194b41baf0a79f123a53701e775f9cc30ae40?source=rss" target="_blank" rel="noopener">【速報】関東・中部で地震　M4．9　東京、神奈川、埼玉、千葉、静岡で揺れ　震源は千葉県南東沖(千葉日報オンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-24 14:20</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

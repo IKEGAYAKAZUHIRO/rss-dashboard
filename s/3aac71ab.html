@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2027-01-02 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">京都新聞</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/kyt/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/818db0848305231300b9e833564571441ab2f406?source=rss" target="_blank" rel="noopener">アパルトヘイト時代には想像できなかったこと　「世界報道写真展」1月に京都市の立命館大学で開幕(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2027-01-02 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5ecc7adfef3f82a061470cac87a13c4abf5ce5ec?source=rss" target="_blank" rel="noopener">京都府北部の宮津市、京丹後市、伊根町、舞鶴市に波浪警報(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2027-01-02 02:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c6c3bb73d06549f583b0b2838093b746289cd5c3?source=rss" target="_blank" rel="noopener">【速報】JR小浜線の小浜-東舞鶴を1月2日に終日運休に　倒木の発生見込みで(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2027-01-02 00:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/59004277413e72949b973f9f6590b5f36d07937b?source=rss" target="_blank" rel="noopener">大みそかに酒に酔った状態で車を運転　対向車に衝突し、逃げた疑い　62歳の理学療法士の男を逮捕(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 16:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6105b9eacc720a2a0b982538b7c4a787ab459955?source=rss" target="_blank" rel="noopener">社説：新しい年に　つながる、支える、地域から(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 16:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/75764c02765795b3db2e08ba9a35c741f8a0f5e4?source=rss" target="_blank" rel="noopener">兵庫県の1市2町に大雪警報発表　JPCZ流入、強い雪による交通障害など警戒(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 11:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3fe3116bc647172f34ef1ed5b5d71308a47c4a59?source=rss" target="_blank" rel="noopener">大みそかの夜に親族の頭部を包丁で切りつけ殺そうとした疑い、会社員の男を逮捕　滋賀県甲賀市(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 10:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5af35632269fe9c3855b62cfc60837587e087f96?source=rss" target="_blank" rel="noopener">近畿地方、1日昼頃から大雪の見通し　京都・兵庫は警報級の可能性、交通障害に警戒を　(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 09:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/43bf3830a7d44ee8749960adbf28b06b15b7c0ea?source=rss" target="_blank" rel="noopener">野生のパンダは現在2000頭弱　「世界報道写真展」1月に京都市の立命館大学で開幕(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dca63287e4ba47cb04cb4d59aa2fe87379e6f5a5?source=rss" target="_blank" rel="noopener">【速報】京都市バス、終点で寝ていた女性乗客を閉じ込め　「車内点検ミス撲滅宣言」発表中　(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 23:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3e28d2aec54e27c5576209dbcdc87d8498cc7dc9?source=rss" target="_blank" rel="noopener">「殺そうと思って」妻の首を両手で絞めた70代男、殺人未遂容疑で逮捕　妻は死亡、京都(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 22:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/57849f786ef9444cdb295c07d1c301951ba54f3a?source=rss" target="_blank" rel="noopener">近畿地方、あす1月1日は大雪・暴風雪・高波に警戒を　「JPCZ」通過恐れ、車の立ち往生注意(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 18:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/aa97fb1f9f12b9bec4828725d31374aaaa25438b?source=rss" target="_blank" rel="noopener">【大雪】近畿エリアのJR9路線、1月1～2日に運休の可能性　関西空港線や琵琶湖線など(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 17:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f2877a34317ff9ecaf0e101546f9c0b30727bf38?source=rss" target="_blank" rel="noopener">滋賀・国道161号で車3台の多重事故、一時通行止め(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 17:39</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ff4f1b3ba6d45662781688fc13979f9940a3669d?source=rss" target="_blank" rel="noopener">社説：この一年　日本　「高市１強」の弊害浮き彫りに(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 17:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a687df0dc66b6dfa08d37f608a341154ff57dc55?source=rss" target="_blank" rel="noopener">【大雪】京都丹後鉄道、1月1～2日に観光列車が運休(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 16:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/29ef0c68fa0b3b8406b03f25ae49e20dccff4570?source=rss" target="_blank" rel="noopener">【大雪】東海北陸自動車道など2高速、1月1日に「予防的通行止め」の可能性　ネクスコ中日本(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 11:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/249c952da0f77f8baba2c5b645944ad37d576b69?source=rss" target="_blank" rel="noopener">国道を歩いていた52歳男性が大型トラックにはねられる　頭を強く打ち死亡　京都・京田辺(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 10:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/72ba3a5ce3e453b67faad74e2026397bba6986aa?source=rss" target="_blank" rel="noopener">関東甲信地方、1月1日「冬の嵐」に　長野・群馬は警報級大雪に、千葉・茨城など暴風警報可能性(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 09:33</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/be80c3b23bd37724d11517be6954bf7d4a404b74?source=rss" target="_blank" rel="noopener">北陸新幹線の東京ー金沢で運転取りやめの可能性　1日日中から2日にかけ、強風見込み(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 09:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a42e0bb846f32edfb567309191c58234bc61d216?source=rss" target="_blank" rel="noopener">近畿地方、1月1日午後～警報級大雪の可能性　兵庫・京都、台風並み暴風雪や高波の恐れも(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 08:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d9e5def638e5b14aaeca39b9875bc7f7c44aedc0?source=rss" target="_blank" rel="noopener">洪水の中で愛を誓う　「世界報道写真展」1月に京都市の立命館大学で開幕(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/39f5be83227be4bcb9ffad1811777398518856fd?source=rss" target="_blank" rel="noopener">「今も公共のトイレが使えない」2年前の盗撮被害がもたらした苦しみ　女性に刻まれた深い心の傷(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b2df20a48c6518499db5ec063aa51debe41573d9?source=rss" target="_blank" rel="noopener">北陸新幹線・東京ー敦賀の上下線、1日日中から2日に運転取り止めの可能性　強風のため(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 20:27</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7f0ae728b6afe275569120ae357c83495d54f389?source=rss" target="_blank" rel="noopener">【大雪】米子自動車道、1月1日から「予防的通行止め」可能性　ネクスコ西日本(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 19:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e3b1777c3911b46686f808faf16048f3be7915d8?source=rss" target="_blank" rel="noopener">近畿地方、1月1日は北部・中部で警報級「冬の嵐」恐れ　大雪・暴風雪「車の立ち往生」警戒を(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 18:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7469ac494e2af8aa45e6dad3688e168bd4cccbf7?source=rss" target="_blank" rel="noopener">JR琵琶湖線や湖西線、舞鶴線など1月1日に運転取りやめの可能性　大雪予報で、JR西日本発表(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 16:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/73efa223b025f772256eccc424132c31e6dbc21f?source=rss" target="_blank" rel="noopener">社説：データセンター　地域の公害化防ぐルールを(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 16:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8648210da47ef9f57d3bc3e3e0ab695d47e28253?source=rss" target="_blank" rel="noopener">パチンコ店から現金700万円や120万円相当の特殊賞品盗まれる　3店被害、連続窃盗事件か(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 13:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0ac7e210e8ba2a0dab5850fa4cff9a99f3038a88?source=rss" target="_blank" rel="noopener">車道にいた37歳会社員男性が軽乗用車にはねられて死亡　京都の外環状線(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 13:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c38becf77f2d805eb3d981ada53cdcb883aea23e?source=rss" target="_blank" rel="noopener">「阪神タイガース」元チアが京都から発信する日常が話題　背景に子育てで感じた「孤独」(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 10:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6a7162e781e0514794ea2fbaadbcdc0d3a1224d8?source=rss" target="_blank" rel="noopener">【速報】近畿地方、1月1日「冬の嵐」見通し　京都と兵庫、警報級の大雪・暴風雪の可能性(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 06:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/84ad669123bcf03d218bbc316459859cb5f5f51e?source=rss" target="_blank" rel="noopener">小麦粉を求めるパレスチナの人たち　「世界報道写真展」1月に京都市の立命館大学で開幕(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d8c7a633af655b86258d94f8a6d55ab1f0b0f458?source=rss" target="_blank" rel="noopener">社説：この一年　世界　国際法違反の暴挙を非難する(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 16:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a299406299941b551c9051a8dd1d725290c0978d?source=rss" target="_blank" rel="noopener">滋賀県大津市の倉庫内、フォークリフト作業中の男性が重さ1トンの布袋二つにはさまれ死亡(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 15:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e9a9dd6ee6b1b22a4095d5307aaa130073411c6d?source=rss" target="_blank" rel="noopener">阪急京都線の茨木市駅で人身事故　京都線と千里線の全線で一時、運転見合わせ(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 11:33</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/370f2659c5c321721321455c45334eab8dd64fbf?source=rss" target="_blank" rel="noopener">市役所駐車場で不正利用横行「1時間無料」繰り返せば長期駐車も可能→手続き見直しへ(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 10:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1dab19a6d25a37c46eef4fe98a0649e9760e894b?source=rss" target="_blank" rel="noopener">「あなたも共犯者」信じて800万円だまし取られる　渡した現金が「ニセ札」に(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 20:27</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/344f3ea2e238a9f9da8d35043e137cda6824e40f?source=rss" target="_blank" rel="noopener">ONE PIECEの海賊旗は「Ｚ世代」抗議デモのシンボル　「世界報道写真展」1月に京都の立命館大学で(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 20:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dc021582f91f6c885be56573f5d702edf050c022?source=rss" target="_blank" rel="noopener">【大雪】近畿地方整備局・高速各社「予防的通行止め可能性」　1月1日～、ノーマルタイヤ走行控えて(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 17:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f3d4b76f8e183e3a354f22239207e1e95ba41531?source=rss" target="_blank" rel="noopener">【大雪】近畿地方、新年1月1日から警報級大雪・暴風雪の可能性　大荒れの天気恐れ(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 17:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b44c4de6bc471ed7cd9da6833db021b8dabba96e?source=rss" target="_blank" rel="noopener">社説：基地周辺地の規制　私権制限に明確な歯止めを(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 16:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7b839387abf26483be25b06481a975a9d04f0865?source=rss" target="_blank" rel="noopener">【大雪】近畿地方北部、1月3日頃～「10年に1度レベルの降雪量」恐れ　平年比294％以上見込み(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 15:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5392157a1e308d1cc271f79691836ff3168ca65a?source=rss" target="_blank" rel="noopener">近畿地方、新年1月1日は荒天の恐れ　京都と兵庫に暴風雪警報・波浪警報発表の可能性(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/12f42c1bd546ddd118a1fa88e46d8686c3444c11?source=rss" target="_blank" rel="noopener">多数の配布漏れに苦情…京都市の選挙公報「全戸配布は現時点で困難」と判断(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 10:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5dd8e169be42ec791481a748fbacf2252bb7dcc0?source=rss" target="_blank" rel="noopener">「ウイスキーでもうけ話」信じ、510万円だまし取られる　54歳男性、特殊詐欺被害(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 10:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a1aa308e40dbdb0aae0db9baac01a6de78c2cd9b?source=rss" target="_blank" rel="noopener">大阪の16歳が詐欺疑い「会社の女性を妊娠させた」150万円だまし取る(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 19:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/14ee38e6e79da79b3364dae2d5cc5f25bddd5471?source=rss" target="_blank" rel="noopener">【大雪】JR小浜線、2日連続で倒竹のため運転見合わせ(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 18:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ad2cad3e33d8ce1f5b7cdcdafc99eb617de343a7?source=rss" target="_blank" rel="noopener">【大雪】東海北陸道の通行止め、あす28日まで続く見通し　1日で積雪50センチ超、除雪作業続く(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 17:21</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dde7c5f6eb690aa0f68ae8dbc36436cacb5c9a21?source=rss" target="_blank" rel="noopener">【大雪】京都丹後鉄道が倒木で約8時間運休、380人に影響　運転再開(京都新聞)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 16:12</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2027-01-02 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">ねとらぼ</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/it_nlab/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a6a101fc1a7651a823e68f3460f022239e6f1010?source=rss" target="_blank" rel="noopener">【格付けチェック】「何者なの」「女版GACKT」一番奥に座っていた“ピンク髪の22歳”が話題「すごく優秀」「浜田が完全に一目置いてた」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-02 06:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cda5e50e01ad2cde5451631441461742aee854b2?source=rss" target="_blank" rel="noopener">「痩せすぎてひっくり返ってる」「首ほっそ」浜辺美波の着物姿にネット沸く「半端じゃない」「日本の宝」紅白オフショットも公開(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-02 06:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/40a5fc6789cc835112092012b9f67428a57b8e44?source=rss" target="_blank" rel="noopener">「一般人には着こなせない」　稲葉浩志が紅白で着用？　84万円衣装に「これを着こなす60代って宝」「スーツも喜んでいると思う」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-02 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/75790bce1426419c527b19b36a5c50ec32649a0f?source=rss" target="_blank" rel="noopener">「胸が張り裂けそう」　絶対観るべき“韓国ドラマ”ランキング1位に「これを超えるドラマはない」「16話×8回見た」の声(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 23:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7718ba6f5c119409a0f026c11bf5523624fcbd55?source=rss" target="_blank" rel="noopener">「何枚も持ってます」　カルディの“250円エコバッグ”が大好評　「たくさん入るのに丈夫」「炭酸水、食べ物、衣類まで」「何よりかわいくて秀逸！」の声(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 22:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/166b3765abf67f2ba7df5b865b704c03985ac304?source=rss" target="_blank" rel="noopener">新潟県の「ステーキ」の名店12選を紹介！　あなたが一番好きな店はどこ？(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 22:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/516c52c85e2126319d484bdd414fba818a3550bf?source=rss" target="_blank" rel="noopener">「冬の北海道でも余裕」　モンベルの“本格ダウンパーカー”に「5年着たけど全然ダウン抜けしない」「軽さ、暖かさ、蒸れにくさが半端ない」の声(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 22:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/13d3c5c3c508fe9cd7f7d2225a406cf882aeea9d?source=rss" target="_blank" rel="noopener">お迎えした小さなモンステラ→1年半育てたら……　驚きの成長ぶりに「すごい！」「この子の遺伝子が欲しい」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 22:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8eb7c5a39c49ac415f724f914c73e100a3f565d9?source=rss" target="_blank" rel="noopener">「普段持ち歩きたいもの全部入ります」　アニエスベーの“ショルダーバッグ”が人気　「かさばらない大きさでベストです」「壊れたらまたリピートしたい」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 22:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b351dc41a5b76cc1035a4a4c9d2a74556e072b9c?source=rss" target="_blank" rel="noopener">「満員電車でも邪魔にならず大満足」　エースの“バッグ”が人気　 「二代目です」「パソコン、書類、2日分の着替えがちょうど入る」「軽いです」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 21:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7c4f3cc04af0eb471ede5276ed456c028c07d305?source=rss" target="_blank" rel="noopener">「超ナイスです！！」「リピート着用中」　ミズノの“トレーニングタイツ”が大人気　「冬季のインナー用に」「スノボにもぴったり」の声(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 21:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bbf761c6e1981728fd23d96ef1a52f7cd5240892?source=rss" target="_blank" rel="noopener">留学先で出会ったカップル、イギリスと台湾で離れ離れに→数年後の2人に「地球の半分をまたぐラブストーリー」と250万再生【海外】(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 21:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/68b5069445905e4ea40e4f7c6640273ac23c8b2b?source=rss" target="_blank" rel="noopener">庭に作った田んぼでドジョウを飼育→4カ月後……　興味深い結末に「感動した」「意外でした」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 21:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ed9622e210e010089abd3e5bc7d2aaa39e49b26f?source=rss" target="_blank" rel="noopener">「外でラーメンあまり食べなくなりました」　50代に聞いた“最高にうまいと思う袋麺シリーズ”ランキング上位に「袋麺界最強」「鬼リピ商品です」の声(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 21:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1630b6441aa45d1954bb3082238163ee35082f0e?source=rss" target="_blank" rel="noopener">会う人みんなに「ママそっくり！」と言われる2歳息子→母と祖母と並べると……　　衝撃の光景に「これは嬉しい方の遺伝」「こんな似ることあるんや」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 21:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/37d7c2f4bced3684704feda599966c7963a8604c?source=rss" target="_blank" rel="noopener">岩に付いてた“謎の生き物”→飼育すると……　脱皮後、まさかの姿に「震える」「VIVANTより面白い」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 20:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/18581a5c589698d9af80655af669b09a9a5d1e5c?source=rss" target="_blank" rel="noopener">「おめでとうございます！」「ご結婚報告ですか？」森香澄が披露したまさかのドレス姿に「びっくり」「匂わせてからの発表お願いします！」　(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 20:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1eceeeeff346b1c09beb0e20ee2fcfb02b77e05b?source=rss" target="_blank" rel="noopener">「無理して都内に住むよりいい」　埼玉県の“住み続けたい街”といえば？　ランキング上位に「計画的な土地造成・まちづくりが魅力」「全国規模で見れば恵まれた街だと思う」の声(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 20:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/aa83b09fcdc43f997e4e1e03b4171119c1dfd9b8?source=rss" target="_blank" rel="noopener">築44年の4DK住宅を購入した家族→「リノベしました」　見違える光景に「センスいいー！」「めちゃくちゃいいですね」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 20:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cdf3516a31708316c927921e294fa2a5498eed0b?source=rss" target="_blank" rel="noopener">「目玉飛び出た」　芦田愛菜が紅白で着用？　“748万円ネックレス”に「ひええええ!!」「す、す、すてき、、、！」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 20:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/de80ff31bc19acfb02fb80a19585d5fee7380fcc?source=rss" target="_blank" rel="noopener">ショートヘアは「似合わない」と断られ続けた女性→髪を切ったら……「え？　違う人？」　衝撃の姿に「お世辞じゃなく10歳以上若くなった」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 20:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/153572ebd1f4be6a8cba380a30297a3fcd6c7949?source=rss" target="_blank" rel="noopener">築50年の団地、50代女性が一人暮らしを始めて1年後……　驚きの光景に「築50年とは思えない」「見習いたい」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 19:45</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/962e818ba06ba870128b142a6a1d5ac624989643?source=rss" target="_blank" rel="noopener">パパが押入れに作った秘密基地→7年後……「えぇ〜」　2人娘の“まさかの光景”が195万表示「こんな秘密基地作りたーい！」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 19:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4db7ccc2fc5827e85a31f1debe50ba1977d6ae45?source=rss" target="_blank" rel="noopener">「着るのは勇気がいりました」和装で結婚式→花嫁が白無垢ではなく“赤”を着たら……　驚きの姿に「初めて見ました!!」「紅白が美しい」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 19:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b3c3cea122db7615375e0e72ddbb6790c6250148?source=rss" target="_blank" rel="noopener">結婚式へお呼ばれ→GUのスーツを着たら……まさかの参列姿に「えっ嘘でしょ？」【2026年に読まれたファッション系記事トップ5】(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 19:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5f46680117f442205eb74d306f2fcd52816b39ce?source=rss" target="_blank" rel="noopener">『いないいないばあっ！』3代目“女の子”→現在の姿にSNS騒然「え、まって結婚したの!?」「女優さんみたい」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 19:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1731dcc83413907e93cbbbbf511e73a1153209d0?source=rss" target="_blank" rel="noopener">「おったまげた」　倉木麻衣の“現在の姿”にネット騒然「えー?!?!?!」「えらい雰囲気変わったなぁ」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d85cd221cdca991668b646cbfaf25b1867121ed3?source=rss" target="_blank" rel="noopener">手のひらサイズの食玩を本気で全塗装したら……　ありえない完成品に反響「勉強になりました」「なんてきれいなんでしょう」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/eda6e13612549ca3cb4786c1456ef4b66c67d7ca?source=rss" target="_blank" rel="noopener">「私いい生き方してるって思える」　【白ごはんがおいしい定食チェーン】ランキング！　1位に「神」「お米しか勝たん」の声(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 18:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f7a2fe03398bb3dd02cd4793b8ea65ea0934021a?source=rss" target="_blank" rel="noopener">【男性に聞いた】「GMARCHと関関同立で優秀な学生が多い大学」ランキング！　第2位は「明治大学」、1位は？(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 18:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/73d3c85c4bc275e6ddd9a0497d737013f64a03b1?source=rss" target="_blank" rel="noopener">「え、これ今の姿!?」「ヤバすぎる」桐谷美玲のまさかの姿にネット騒然「37歳で……」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 18:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/55d1bb9ddc2c19c6cf1b814370b7f7138a0bc9ae?source=rss" target="_blank" rel="noopener">「幸せになるお菓子です」　買ってきてほしい岩手土産1位は？　「後輩に買ってきてほしいと即答された「岩手に帰省する際は毎回購入してます」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 18:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/884c2e7e1284eb6848cbf49ce00594de91097512?source=rss" target="_blank" rel="noopener">「定期的に食べたい衝動が来る」　推しの“中華・ラーメンチェーン”ランキング1位に「国産野菜を外食で食べれるって幸せ」「餃子もおいしい」の声(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a59d8a9fab23b6ff9f99d50526c822873d4711b6?source=rss" target="_blank" rel="noopener">「安くて早くて美味い」　コスパ最強だと思う「とんかつチェーン」ランキング1位に「ボリューム満点」「豚汁もおいしい」の声(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 17:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/74362411fd224b72cd47946a56e2d4b8ed4d97f0?source=rss" target="_blank" rel="noopener">「東京からの移住ならまずはここ」　“鳥取県民が本当に住みやすいと思う市町村”ランキング上位に「頃良く都会だし良い」「家賃以上に暮らしやすい」の声(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 17:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6c529c269f67b0a4ed954a3e14a73ed8084631e4?source=rss" target="_blank" rel="noopener">「愛知県の醤油ラーメンの名店」あなたが一番好きな店はどこ？　老舗醤油メーカーのたまり醤油を使った濃厚な中華そばが味わえるお店などを紹介！(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 17:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/93787034263e5fe570f81d03d651224032697cf2?source=rss" target="_blank" rel="noopener">「最高の財布です」　ロンシャンの“3万円台ミニ財布”が好評　「ちゃんとロンシャンらしさがあっていい」「現金派もキャッシュレス派も使いやすい」「上品でかわいい」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 16:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/60828b8c7dc9396179e2d916eae260f7612c51a0?source=rss" target="_blank" rel="noopener">サツマイモを袋に入れてレンチン→そのままつぶすと……　目からウロコのアイデアに「冷凍して実家に持ってく」「簡単だった！」【アイラップ】(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 16:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3b8b3578bf9734afd36b6e8621ebd1f25eb67644?source=rss" target="_blank" rel="noopener">「一体どうなってるんだ」　山本彩の結婚発表文→よく見ると……　“まさかの異変”に「どうしたらこうなるの」「言われないと気づかなかった」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 16:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/12c241acacb438087f7cf666bb6328a6b2a82c11?source=rss" target="_blank" rel="noopener">「まじで神」「最強にして定番」　女性に聞いた買ってきてほしい“宮崎県のお土産ランキング上位に「甘くてミルキーでおいしかった」の声(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 16:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/15e9e71e995bd7c6e428665b37b629f94b3f8666?source=rss" target="_blank" rel="noopener">「バターの効いた懐かしい味」　東海在住者に聞いた“買ってきてほしい鳥取県のお土産（お菓子・スイーツ）”ランキング1位に「上品な甘さの黄身餡がおいしい」「温かい紅茶や緑茶にもよく合う」の声(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 16:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1ce18037a22e246754d630850b67ee775120dc52?source=rss" target="_blank" rel="noopener">「元祖を食べて欲しい」　男性に聞いた“買ってきてほしい宮崎県のお土産（お菓子・スイーツ）”ランキング1位に「今まで食べた中で一番おいしい」「定番銘菓の草分け的存在」の声(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 15:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6e7637d84b5c24e5fdf9b75ae744851658a2fe77?source=rss" target="_blank" rel="noopener">辻希美、「豪華すぎる」年越し料理を公開→圧巻の食卓に「鍋の数すご」「ちょっとした旅館じゃん」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 15:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fa78ffece0446bbc7d2a6bb3ddef1da10f47e261?source=rss" target="_blank" rel="noopener">【箱根駅伝】「これ誰が止めれんの」　“第103回箱根駅伝で優勝すると思う大学”上位に「またドラマを見せて下さい！」「本当に今年はビッグチャンス到来」の声　(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 15:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1858e8769d52c5d1a323f754254d8f4fac8b652b?source=rss" target="_blank" rel="noopener">「一口サイズですが食べ応え満点」買ってきてほしい「鹿児島のお土産」ランキング第1位に「飽きがこないおいしさです」「大人気でした」の声(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 15:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0682237ac639784948bec569c3cb0a17dbdb1121?source=rss" target="_blank" rel="noopener">『ONE PIECE』キャラのパンを切ってみたら→「なんだこれ」　目を疑う中身が162万再生「もうしんどいww」「これはあかんやつw」【海外】(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 15:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4a2f9ed91194b9a92d14c285e0bcf9199b3d81b1?source=rss" target="_blank" rel="noopener">スタバの“オンライン限定トート”が大好評→880円を追加すると…… 「このアイデア凄い」「とても上品です」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 14:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f41d18df27ad90c2222638f3aeac14033659e0d0?source=rss" target="_blank" rel="noopener">「今回で6枚の購入になります」　ワークマンの“780円長袖Tシャツ”が大好評　「肌触りも、洗濯後の乾き具合も、すべてがお気に入り」「計4着買いました」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 14:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e2091304d9dbcdd4959d4d3c55d24338fb86e755?source=rss" target="_blank" rel="noopener">【40～50代が選ぶ】買ってきてほしい「横浜土産（お菓子）」ランキング！　2位は「かすてら巻（横濱文明堂）」、1位は？(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 14:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cc1315cde616238b9a14e7194ac45a0aac7f6524?source=rss" target="_blank" rel="noopener">スーパーで売れ残っていた180円の“訳あり大根”→袋から出すと……　とんでもない姿に「500円でも買っちゃうかも」「セクシー」(ねとらぼ)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 14:30</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

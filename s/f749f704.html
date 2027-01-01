@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2027-01-02 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">RKB毎日放送</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/rkbv/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3fbcd5da286daa42a7c84ded23d71abca2c4b63c?source=rss" target="_blank" rel="noopener">片側2車線の国道を横断中の高齢女性が乗用車にはねられる　女性は意識不明の重体　(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2027-01-02 00:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e2eabd085d43c6a525f2b5ae5aa09ad93d2b7ef1?source=rss" target="_blank" rel="noopener">【高校ラグビー】東福岡　盤石の試合運びでベスト8進出!44-0で勝利　佐賀工業も九州対決制し準々決勝へ(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 16:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c7bca80e479fde56b99968c134a72c093932efff?source=rss" target="_blank" rel="noopener">年賀状の出発式　九州7県で元日に配達される年賀状は去年より900万枚以上減少(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 16:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/286dc6ef090f7813b8ccfef7df544b0d85770c2e?source=rss" target="_blank" rel="noopener">「大学受験なので」「赤ちゃんが無事に産まれてきますようにと」　”学問の神様”太宰府天満宮に初詣の参拝者　124年ぶり大改修終えた本殿に手を合わせて祈願(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 08:33</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/391e438448519e6eed955899802a4f707bc3da86?source=rss" target="_blank" rel="noopener">酒に酔って国道を逆走して衝突事故起こし男性をけがさせたか　逮捕の男「アルコールが残っていることが分かっていた」(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 23:48</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ff49b385fcb2fac808d2ea7b3431bae83ca449a7?source=rss" target="_blank" rel="noopener">【2026年ニュース1位】「犯人よりも親の方が悪い」「ざまあみろ」3歳の娘の殺害を伝えるニュースに書き込み　メール･SNSでも「傷つけるんじゃないか」一度見直して【娘を奪われた母の言葉(4)】(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 23:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9e3dc1e35469710b8e279f63fb3712816c1c8030?source=rss" target="_blank" rel="noopener">【2026年ニュース1位】突然3歳の妹を亡くした3人の兄　聴力を失った長男と「お前が死ねばよかった」言われた次男　死の直前まで一緒の三男「僕が生きてるから心ちゃんは死んだんだ」慟哭【娘を奪われた母の言葉(3)】(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 21:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/703cc1d2b9964b76d78a270fa95dc65a1cc9ea6f?source=rss" target="_blank" rel="noopener">【2026年ニュース1位】「3歳女児、遺体で発見」携帯電話のニュースで知った娘の死　「名前を呼んだら起きるんじゃないか…とてもきれいな姿でした」【娘を奪われた母の言葉(2)】(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 20:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6b1a1682d4aeb9018b2e2d7e430ea05be299dbd0?source=rss" target="_blank" rel="noopener">【2026年ニュース1位】「この世に地獄があるなら、あの夜は地獄だった」スーパーのトイレで殺害された3歳の娘と犯人が真横を…「見つけることも、捕まえることもできませんでした」【娘を奪われた母の言葉(1)】(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 18:19</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/93d2f092a72f4af857721f3f79948e2908fe9d0e?source=rss" target="_blank" rel="noopener">「来年も家族3人で幸せな1年に」1年締めくくる”年越しそば”家族連れなどでそば店にぎわう(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 16:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4b0fdbf4c40db3a1270311ded9b2e000fabe3d95?source=rss" target="_blank" rel="noopener">【2026年ニュース2位】10代半ばの娘2人に性的暴行を加えた父親　姉は妊娠･出産、妹は中絶手術　”娘らが望んでいた”父親の主張を裁判所が「荒唐無稽」と一蹴【判決詳報】(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 15:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/284897ac93fb419e315efe5b1828e97c67a5c07e?source=rss" target="_blank" rel="noopener">福岡･朝倉市のコンビニで男が金品を奪おうとした後に逃走　警察は強盗未遂事件として行方追う(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 13:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ee01fd3f90258eb603350c9195d56e936054c529?source=rss" target="_blank" rel="noopener">【2026年ニュース3位】「娘がカラオケ店で性交されたようだ」母親が娘のSNSを見て発覚　10代の小学生と性交した22歳大学生に実刑判決が言い渡されなかった理由【判決詳報】(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 13:26</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cc239df978ebc2692335f124f0d129fe61da8abd?source=rss" target="_blank" rel="noopener">福岡市東区の交差点で乗用車とオートバイが衝突　オートバイを運転していた男性が死亡(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 12:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b7c70e0b39106a87b6d4af7e4c2a81972171922b?source=rss" target="_blank" rel="noopener">「（ブリは）安かよね、大きいね」おせち料理やお雑煮　福岡各地で正月迎える準備(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 11:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4574e6a99ecfbdbafc18658710379839d5e39514?source=rss" target="_blank" rel="noopener">久留米市田主丸町のコンビニエンスストアに車が突っ込む　けが人なし(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 11:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/693e7e73609dae101f7e3de45458b6fdd62c3cd5?source=rss" target="_blank" rel="noopener">【2026年ニュース4位】中学生と性交繰り返し2度妊娠･出産させた26歳男「妻子がいないかのようにだまして誘惑、発覚後も情につけ込み…」裁判所が厳しく指摘【判決詳報】(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 11:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a17ce7a7ba2755e9aada73302196538ed610a70d?source=rss" target="_blank" rel="noopener">「どうにか助けてあげたいという気持ちで」　15歳の女子高校生を自宅に誘い出し泊めた疑いで会社員の男（30）逮捕(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 09:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1243702f672840b2f066d3c8a5f6b5e3155efda4?source=rss" target="_blank" rel="noopener">JR筑肥線の踏切で普通列車と人が衝突　男性1人が死亡(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 09:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ed9f61e884700ea0795b00b7c59d645759c196f7?source=rss" target="_blank" rel="noopener">「アルコールが残っていると分かったうえで・・・」　酒酔い運転の疑いで自称会社員の男（39）逮捕(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 08:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/621f57e7e844c00f97b329de0cf58340daff0cbd?source=rss" target="_blank" rel="noopener">【2026年ニュース5位】81歳同士の不倫カップル　大阪旅行へ出発する朝の「食器の片付け」が殺人未遂事件に発展　裁判所「非常に短絡的かつ自己中心的」厳しく指摘【判決詳報】(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 08:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7efd5bf8a387508f45331706144061397cc83803?source=rss" target="_blank" rel="noopener">福岡証券取引所で一年の取引を締めくくる大納会(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 23:47</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/60fb895252a52dc63a824b3a7ba933b406b20641?source=rss" target="_blank" rel="noopener">【2026年ニュース6位】「不甲斐ない母親になってしまった」今も自分を責め続ける日々　海の中道飲酒事故で我が子3人を失ったかおりさん（49）その後授かった4人の我が子「7人誰一人欠かせない」葛藤と再生の20年(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 20:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6adf139aaca979d98adeba5574f44c829df4ca26?source=rss" target="_blank" rel="noopener">【2026年ニュース7位】中学生6人搬送の調理実習　原因は&#34;ピザの生地に規定量以上の食塩&#34;　作ったのは1コマ前の別クラス生徒「少しくらい多くても…」(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 18:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/12ce2f96e314692b155633cb280c9863120fd3e9?source=rss" target="_blank" rel="noopener">【2026年ニュース8位･後編】「いつか廃墟に住めたらいいなと思っていた」1万円で借りた築75年の団地でアダルトミュージアム　平成元年生まれ、昭和のユルさが好きな女性（36）がオープン(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 17:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ff3a604315823494fe7ed1413f8d4c78af85d7c3?source=rss" target="_blank" rel="noopener">「体にアルコールが残っていると分かっていたが・・・」酒気帯び運転の疑いで自称・パート従業員の男（61）逮捕(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 16:24</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c36d6f836d83928cbd9eea5139332ddba5663fbf?source=rss" target="_blank" rel="noopener">高速道路の帰省ラッシュ(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 16:17</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d5ab2d9702d636659ff62fb2cb21ec1f2aee431b?source=rss" target="_blank" rel="noopener">【2026年ニュース8位･前編】90万円で落札した築75年の廃墟団地が満室御礼!!家賃は月1万円「レストラン」「ミュージックバー」「秘宝館」「夫婦の趣味部屋」に(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 14:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/59a0b1e0e0bcb8ab1d10a2d7de54c960c6dd8998?source=rss" target="_blank" rel="noopener">すぐに水槽から飛び出すカエル、飼育員を攻撃するクマノミ…「ヒツジ」の皮をかぶった生き物の意外な一面を紹介(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 11:54</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/08a4d5471c0d65372c36c9b657d9d625ebaaa112?source=rss" target="_blank" rel="noopener">高速道路の帰省ラッシュは30日がピークに　九州道下りは筑紫野IC付近で最大10キロの渋滞予測(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 11:53</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b19c63bdd7efe7d32fa8faaace1cff9d0100bd8d?source=rss" target="_blank" rel="noopener">【2026年ニュース9位】「元気なうちに思い出つくりたい」　老化が急速に進む難病「コケイン症候群」の姉（19）と弟（13）　家族とキャンプに参加　”がんばれ共和国”が叶えた家族の思い(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 11:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fc906f82240bdb12c34b76952e135e1685c9d5e8?source=rss" target="_blank" rel="noopener">山中で発見された遺体は40代無職の男性と判明　第三者が関与した形跡なく自殺か　北九州市小倉北区(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 10:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9568dedf06e83aa64f998ea2e36d245cd1ab00e9?source=rss" target="_blank" rel="noopener">【2026年のニュース10位】「半永久的に続くと思います」100年以上前に閉鎖された鉱山　重金属が溶け出した廃水の処理費3000万円を担い続けるのは国と地元自治体　福岡県久山町「中河内鉱山」跡(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 10:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a0b34c860e10bea0daeaa650e3ad4b8c2696f853?source=rss" target="_blank" rel="noopener">【2026年ニュース1位〜10位】最も読まれた記事は…1月1日〜12月29日に配信したニュースの閲覧数を集計(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 10:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1e08762780f5a70731d9265bc9befd6956471020?source=rss" target="_blank" rel="noopener">タクシーにはねられ高齢女性が死亡　運転手の男性「前を見ていなかった」　福岡市博多区(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 10:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2e8813e5b974c826af85a39cb84ac25aa2f34101?source=rss" target="_blank" rel="noopener">「タバコの火がついたのかもしれません」アパートの自室にライターで放火し全焼させたか　43歳無職の女を逮捕(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9fce5bd12767ea99996aff2e5e2380c2982ea4b0?source=rss" target="_blank" rel="noopener">「人が倒れている。話しかけても反応がない」山中で40代くらいの男性の遺体を発見　北九州市小倉北区(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 00:46</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/30aa4c331a5d9e4fc5f27cb41a0a592b7297098c?source=rss" target="_blank" rel="noopener">「女性が底知れぬ恐怖を感じている状況下で実行」面識ない30代女性の車に乗り込み発進→運転しながらわいせつ行為をした36歳男　女性は走行中の車内から脱出して重傷【判決詳報･後編】　(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 21:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9a7530d9f370baaca70f81183f8d3ccef54432cd?source=rss" target="_blank" rel="noopener">「1年間どウマありがとう」「メェ〜っちゃいい年になるようがんばります」動物園でウマ年→ヒツジ年へ干支の引き継ぎ式(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 16:36</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/eb244b79af165c8da117547c33f1d1258096b40a?source=rss" target="_blank" rel="noopener">「博多のイカ食べます」29日に帰省ラッシュピーク迎える　山陽新幹線　上りピークは1月3日　(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 16:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3e98d579eb3146f05fa5e58e05b86314d33dd7a7?source=rss" target="_blank" rel="noopener">「俺のめしはまだか」昼食の準備で口論→50代娘の首を両手で絞めたか　80歳男逮捕「興奮していたので覚えていない」(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 15:38</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/da318eebcfa4b968c4628577dcf2590b2677c39f?source=rss" target="_blank" rel="noopener">&#34;家族をひどい目に遭わせたくない&#34;&#34;1人で死ぬのは心細い&#34;妄想から一家心中を計画　母を殺害、弟も殺害しようとした51歳男【判決詳報･後編】(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 13:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7995e91199ac39a22632dc5907ed39e7e13afc6a?source=rss" target="_blank" rel="noopener">「お餅にちなんで粘り強く」正月に向け老舗餅店大忙し　餅作りが最盛期　年間売り上げの4分の1占める書き入れ時　熊本地震の支援も(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 11:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e4d7a7dcdb0981daa034779a5a0114de91ccb1e0?source=rss" target="_blank" rel="noopener">「おじいちゃんたちに会う!」29日に帰省ラッシュピーク迎える　山陽新幹線　上りピークは1月3日　(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 11:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/eec1e32b6bf9a46bbf25e0dd2a9df6518964cf0c?source=rss" target="_blank" rel="noopener">「CROSS FM」が謝罪会見　フリーアナウンサーなどの報酬減額で公取委から勧告受け　赤字で収支改善中などと説明　改善策語る(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/002a279215012cd8970f913f1301e8e503aa7913?source=rss" target="_blank" rel="noopener">魚市場で事故　軽トラックが歩行者はねる　70代男性意識不明　福岡(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 07:29</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6ca4382b9312bcdbc3aa791575a6b653282e21b0?source=rss" target="_blank" rel="noopener">「政治を正す。くらしを潤す。」現職が2期目目指し立候補を正式に表明　北九州市の武内市長(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 00:14</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/336b046962947b310462c80f8322ec7d1d3948d0?source=rss" target="_blank" rel="noopener">福岡市長選の再選挙は来年4月以降か?　選挙の無効求める異議申し立てが棄却→市民が県選管に審査申し立て(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 00:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d8404360e2b989737c211c080e877fc71f199053?source=rss" target="_blank" rel="noopener">「襲ってでも性行為がしたい」36歳男が未明に徘徊→30代女性の車に乗り込み発進→運転しながらわいせつ行為　女性は走行中の車から脱出して重傷【判決詳報･前編】(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 21:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a6a09b5d13f75821bb28eb19222c409392f4412c?source=rss" target="_blank" rel="noopener">美容室で30代女性客にアイマスク→マッサージを装って胸を触り、胸･下着を盗撮した疑い　45歳美容室経営の男「間違いありません」容疑認める(RKB毎日放送)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 20:30</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

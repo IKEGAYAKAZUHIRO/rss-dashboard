@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2027-01-02 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">めざましmedia</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/fujitv/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ab59a89ead9b0072d20afdfc84c16d1f6098ffe0?source=rss" target="_blank" rel="noopener">中村七之助 待望の第一子誕生に目尻を下げ、「わが子のかわいさにやられております」兄・中村勘九郎との絆と波野家の一年を語る(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2027-01-02 06:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9381b2a0f33e97124c2c1d314bbe7993974bcb82?source=rss" target="_blank" rel="noopener">中村勘九郎「今度は与える側の役者に」父・中村勘三郎さんの遺志を継ぎ挑んだ「助六」、名門の伝統と息子たちへ託す「連獅子」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2027-01-02 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/73b5456dc8ba91f15b3e8cafb60248ba7b01452c?source=rss" target="_blank" rel="noopener">『映画ちいかわ』トクマルシューゴが明かす“音楽”のひみつ!『くつずれ』は1日で完成、『机さする』は青木遥さんの歌声に衝撃!?エンドロールのノンクレジットver.も解禁(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2660bf3b7167fe3aacf641f62aaddf3bb60f86cf?source=rss" target="_blank" rel="noopener">人生初の大ピンチ!?“鬼”と遭遇した1歳男の子の“全力拒否”に「可愛すぎて涙出ました」「一挙手一投足がモチモチ」【激かわキッズ奇跡の瞬間】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 08:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/71d75c3ae56fbd6cb9e2638f65fef046b9d5fab4?source=rss" target="_blank" rel="noopener">人気占い師・水晶玉子が3年続ける開運行動!生活のリズムと心を整える「朔日詣」のすすめ(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/45098b6e276e395b9dd8515edf972387230598d9?source=rss" target="_blank" rel="noopener">「一生見てられる」生後10ヵ月の男の子が鏡もち姿で“とろける瞬間”に反響!年賀状の写真撮影中に見せた様子に「間違いなく天使」【激かわキッズ奇跡の瞬間】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 21:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/994a95e20755373a3179be1c05e9f43e891bb389?source=rss" target="_blank" rel="noopener">3歳ハスキーが1歳男の子に甘える“まるできょうだい”な姿に「これぞ尊い」とSNS悶絶!リラックスのあまり密着直後にまさかの扱い!?【激かわアニマル奇跡の瞬間 年末スペシャル アニマル×キッズDAY】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 18:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e7908c9d6363f546e57bda7857635e5514f10224?source=rss" target="_blank" rel="noopener">生後8ヵ月赤ちゃんを2匹の“兄貴犬”ハスキーが子守する姿に反響!カメラが捉えた種を超えた愛情に「これは泣いちゃう」と話題　【激かわアニマル奇跡の瞬間 年末スペシャル アニマル×キッズDAY】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 17:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8485e64f56d2a8141bf74a68ba0cabcb08ff964e?source=rss" target="_blank" rel="noopener">平野ノラ 5歳長女の“しもしも”ショット公開!バブリーならぬ“コギャル”に変身!?“おったまげ級フィジカル”な初サッカー挑戦の様子など披露(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 17:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e68d48c922661ce67ad4a00d6b5cc3be46056858?source=rss" target="_blank" rel="noopener">AKB48伊藤百花 美スタイル際立つミニ丈テニスウェア姿を披露!テニス初挑戦でラケットを手に見せた初々しいオフショットに「かおちっっっちゃ!」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 16:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/223dafb4a86a5058191a7a87c6ad502bdba7879e?source=rss" target="_blank" rel="noopener">「笑いとまらん」男の子の宿題を邪魔するオカメインコに反響!熱視線を送り遊んでもらう姿に「どっちも天使?」【激かわアニマル奇跡の瞬間 年末スペシャル アニマル×キッズDAY】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 16:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/08cf2a6b42c0d6193fc96330df3c703e26086ab6?source=rss" target="_blank" rel="noopener">「タイミングバッチリ」にゃんこが女の子にギュッ!尻尾フリフリ＆ほっぺたスリスリ“熱烈歓迎”なお出迎えに「愛おしいの渋滞」【激かわアニマル奇跡の瞬間 年末スペシャル アニマル×キッズDAY】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 15:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4d752554df058dc149748227594356ebcbc3526d?source=rss" target="_blank" rel="noopener">「鼻水吹いた」子どもの記念写真がまるでホラーな仕上がりに!?プリントミスしただけなのに...「歯茎でたw」「現代アートっぽい」と大反響【BUZZコレ 年末スペシャル 】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 15:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0549d890c57b85935908108a83bf28aad23ec44f?source=rss" target="_blank" rel="noopener">橋本マナミ “年賀状用”の親子記念写真を公開!家族で思い出の場所訪れた様子＆6歳長男作の本格的な“渾身の鏡餅”も披露(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 15:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/20cd5a0e2d69bd8d189d80a69954195c03bbeeac?source=rss" target="_blank" rel="noopener">寝かしつけ成功と思いきや…生後8ヵ月赤ちゃんがまさかの“寝たふり”!?鏡越しにママを“ガン見”する姿に「そっちかーい!」「爆笑しました」【激かわキッズ奇跡の瞬間】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 15:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/16e61c8d15d50292c4aeb97fa23703f9d0b38d66?source=rss" target="_blank" rel="noopener">芳根京子＆本田響矢に「京響が瀧なつで本当に良かった」「大好きだよー!」「一生愛してる」とネット感激『波うららかに、めおと日和』(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 15:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/824c3180c23e3394aae33253516c6e1a1e16bd3b?source=rss" target="_blank" rel="noopener">堀ちえみ 寝癖全開＆“凄い顔”の寝起きショット公開!「目覚めのニ枚、ごめんね」一点見つめの“オモロ可愛い”姿に「親近感湧きます」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 14:15</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/663922f488e48e4b776652614f74925ded357e85?source=rss" target="_blank" rel="noopener">「見るなり笑った」“寝る姿勢が良すぎる”双子が話題!おそろいコーデで微動だにしない姿に「いい子に寝てるのかわいい」【激かわキッズ奇跡の瞬間】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 14:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ddef22c319632b6793da1acb531ecb3f3ed1d33a?source=rss" target="_blank" rel="noopener">宿題する男の子への“ネコハラ”姿が「なにこのかわいい世界」と大反響!邪魔されても“猫ファースト”で問題解いていく様子に「優しいなぁ」【激かわアニマル奇跡の瞬間 年末スペシャル アニマル×キッズDAY】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 13:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1b46af5075ac846babcd942f17b77752fb3824f0?source=rss" target="_blank" rel="noopener">2027年のエンタメ界は「今まで光が当たらなかった人」に注目!人気占い師・水晶玉子が語る丁未の年の注意点＆運をつかむポイント(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9da85ab2371a0e9fd895f0c909d7422cae5a63a3?source=rss" target="_blank" rel="noopener">「コントやん」昼寝中の0歳女の子の隣で“興奮が止まらない”ダックスに大反響!「静かに!」必死に止めるママとの様子に「めっちゃ笑えた」【激かわアニマル奇跡の瞬間 年末スペシャル アニマル×キッズDAY】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 11:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d195e3ee85708346c41996a8442c9fbc5074f0c7?source=rss" target="_blank" rel="noopener">兄を起こすのが日課の1歳妹 ガラスに顔をむぎゅっ!ドア前で待機中の姿に「お鼻つぶれちゃう」と大反響【激かわキッズ奇跡の瞬間】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 09:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9608e4b57dc34420a0076675a78e253e61ff9ba5?source=rss" target="_blank" rel="noopener">生後7ヵ月の男の子が“飛行機ポーズ”でパパに一直線!全身を使って一生懸命進む姿に「もらい泣き不可避」「癒されます」【激かわキッズ奇跡の瞬間】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b8ac3e5e7fef7353348b2c57254e4ceba688ca8c?source=rss" target="_blank" rel="noopener">山本舞香 弟との“貴重”な2ショット公開!「小さい頃から美形」生まれたばかりの弟を優しく抱き寄せる姿に「いつも家族想いで素敵」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 20:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f3e1e161c4ad1cc7102e09e2c7f379d98ed2713f?source=rss" target="_blank" rel="noopener">「変化がすごい」“おじさん顔ベビー”1年後の姿に「どういう成長」驚きの声続々!“アイドル級”くりくりおめめのきょとん顔にメロメロ!【激かわキッズ奇跡の瞬間】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 20:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f24268c441d74bf16bb7c5fedb1b5f8600f6bc7e?source=rss" target="_blank" rel="noopener">「何があった」“爆発的な毛量”ハムスターのワイルドな見た目にSNS驚愕!生後半年ほどで著しく成長した姿に「こんなに長毛なんだ!すご」【激かわアニマル奇跡の瞬間 年末スペシャル 文鳥＆ハムスターDAY】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 19:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f32f3348691b837d4ff69dc867bc807ce09c827a?source=rss" target="_blank" rel="noopener">芳根京子オールアップを生田絵梨花、小関裕太、森カンナらがお祝い!「大泣きです」「可愛いなつ美ちゃんをありがとう」SNSも大感謝『波うららかに、めおと日和』(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 18:33</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/da50f65e1a33d671d00d1a56cd681af36fcdf814?source=rss" target="_blank" rel="noopener">「所作が美しい」ハムスターが見せた“お嬢さま飲み”に反響!小さなお手々を使った優雅な“上級マナー”披露姿に「ベルサイユハム」【激かわアニマル奇跡の瞬間 年末スペシャル 文鳥＆ハムスターDAY】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 18:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/bfe99fe07b96806d6f24adbe713c0c7a2186753e?source=rss" target="_blank" rel="noopener">宮﨑あおい 2027年は「下の世代が希望を持てる生き方を」“バトンをつなぐ”役割を意識(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 18:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8f4ad870179c077e497adc9e192108a071506683?source=rss" target="_blank" rel="noopener">本田響矢 涙でオールアップ!「やばいもうボロ泣き」「キレイな涙にこっちまでウルウル」とネットも感激『波うららかに、めおと日和』(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 17:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/daf51278a6aa34e0da7582655638874203404fb3?source=rss" target="_blank" rel="noopener">サカナクション『夜の踊り子』、モナキ、King ＆ Prince『Theater』、=LOVE『絶対アイドル辞めないで』バズからヒットに導いた“仕掛け人”が明かす裏側(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 17:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/808718888aba20597bb93b849383b612916ba099?source=rss" target="_blank" rel="noopener">前世は犬!?ハムスターの“へやんぽ中”での行動が「天才」と話題!ボール転がしたら…一生懸命な姿に「うちの犬より犬」「癒やされる」【激かわアニマル奇跡の瞬間 年末スペシャル 文鳥＆ハムスターDAY】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 17:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5697253cf05ab3fe6d50102da5169c8f110fb1da?source=rss" target="_blank" rel="noopener">「逆に器用かも」2歳女の子 まさかの“GOODポーズ”が可愛すぎ!ママのまねをするも･･･ちょっと違う姿に「天使」【激かわキッズ奇跡の瞬間】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 16:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fc59ae6fe497063c8a93bd1386c06c430d30e67f?source=rss" target="_blank" rel="noopener">生田絵梨花オールアップに小関裕太が駆けつけ＆芳根京子と涙でハグ!「ふかふみフォーエバー」「ありがとうがいっぱい」とSNSも感謝『波うららかに、めおと日和』(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 16:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5b850a98e6d4f8dfcd723c17601ca940084bde9c?source=rss" target="_blank" rel="noopener">ツアー中に編んだニット帽公開!その出来栄えに「本当にすごい」「レベルアップしている」と反響 新しい学校のリーダーズ・KANON(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 15:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ea617549afcb2e75ff810e04c5c0bb61977dcc76?source=rss" target="_blank" rel="noopener">「末恐ろしい…」2歳女の子のブロック遊びが“社会を完全に理解している”と話題!まさかの制作意図に爆笑する人続出「ジワるw」「声出して笑った」【BUZZコレ 年末スペシャル 】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 15:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8718b8f77fecad628da68ed5cba40199f8b2625c?source=rss" target="_blank" rel="noopener">井上咲楽 寒い日にぴったり“スッパ白菜鍋”の調理過程を公開!心も体もぽかぽか温まる優しい味わいに「レシピ知りたい」「手際よく出来るの素敵」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 15:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c8e56de9de707efc4b539688ce5314ce18cc119d?source=rss" target="_blank" rel="noopener">サプライズ成功!小関裕太のオールアップに「奥から駆けつける4人衆可愛すぎw」「こんなオールアップの動画見たことない」の声『波うららかに、めおと日和』(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 15:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fd6c349efbbef9eea851ae3d735f30ee3c5ef7ee?source=rss" target="_blank" rel="noopener">文鳥カップルの“カメレオン級”の擬態に「どこ!?」と飼い主が大慌て…突然消えるも思わぬ場所で発見「そこおったんかい!」【激かわアニマル奇跡の瞬間 年末スペシャル 文鳥＆ハムスターDAY】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 15:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5dadc3ef2d34c3651ba0c0ca945c43a10fd5f8f7?source=rss" target="_blank" rel="noopener">夏木マリ 自宅の“まるで門松”な植物を公開!整えられた空間を守るように堂々と並ぶ存在感抜群の鉢植えに「頼もしい」「用心棒が居て安心」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 14:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5f8cc3a50cd869affa9d1d25ab975b58db35af7f?source=rss" target="_blank" rel="noopener">生後6ヵ月の男の子がママの一言に激おこ!?眉間にシワを寄せ足をバタバタ猛抗議する姿に「ちゃんと言葉わかるんだ」「可愛すぎ」【激かわキッズ奇跡の瞬間】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 10:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3a0a0b29fc05d634cfa01d26df7194a3d3279f02?source=rss" target="_blank" rel="noopener">生後9ヵ月双子姉が妹を“強制連行”!驚異の脚力でずんずん突き進む姿に「ニヤニヤが止まらない」「何回も見てしまいました」【激かわキッズ奇跡の瞬間】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 08:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/363d2b59f54d99daedabb0ee67c5e9f4da209af2?source=rss" target="_blank" rel="noopener">「この3人はやばい」白石聖 同い年“豪華俳優”たちとの密着プライベートショット公開!その顔ぶれに「遭遇したら倒れる」「周りざわつかないの?」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 21:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b62db95111df6b121a957130e7c364d887fc94c2?source=rss" target="_blank" rel="noopener">「面白すぎw」KOC王者 ネタ衣装と間違え持参した“まさかの服”を披露し話題!ジェラードン・アタック西本の微笑ましい勘違いに「ネタどうすんの!?」(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 21:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e48b8a218db8ab92fd5fff8adcbdf6d54837d52a?source=rss" target="_blank" rel="noopener">生後6ヵ月赤ちゃん ママにはニコニコ!パパにはまさかの“塩対応”!?真逆のリアクションに「落差がヤバい笑」「パパ涙拭けよ」【激かわキッズ奇跡の瞬間】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 20:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b5c59f975dcb6860599d17dbc16832ec0b33599e?source=rss" target="_blank" rel="noopener">「賢すぎ」子猫が飼い主と“タッチ”する姿にメロメロ!ダイナミックな二足立ちやキュートなお手の“タッチ”も「永遠に見てられる笑」【激かわアニマル奇跡の瞬間 年末スペシャル にゃんこ一気見せ!】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 19:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8eb771b90f5b3a9165ec340988ca1f61dec97d12?source=rss" target="_blank" rel="noopener">“伝説のツチニャコ”発見!?飼い主が脱ぎ捨てた服に入り困り顔を浮かべる猫の姿に「このまま鑑賞したい笑」【激かわアニマル奇跡の瞬間 年末スペシャル にゃんこ一気見せ!】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 18:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f144394cd13b752b5085c34deeaa37c005efcd08?source=rss" target="_blank" rel="noopener">地下アイドル・きららさん（49）現在は社会保険に加入し「より安定した」 人生に悩む人へのアドバイスも(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 18:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/04f89596d63e4df029ee35f2d8fe8db72ba34412?source=rss" target="_blank" rel="noopener">1歳のそっくり三つ子 寝室での姿がまるで“修学旅行の女子会”!顔を見合わせ笑いが連鎖する3人に「混ざりたい」「テレパシーですかね?」【激かわキッズ奇跡の瞬間】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 17:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a688e5fa372506bedc820813ddae7b1a2a172454?source=rss" target="_blank" rel="noopener">柴犬が好きすぎる子猫が話題!全身にくまなく甘がみやキスなど“激しい甘え方”に「ずっと見てられます」【激かわアニマル奇跡の瞬間 年末スペシャル にゃんこ一気見せ!】(めざましmedia)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 16:30</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

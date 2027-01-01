@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2027-01-02 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">デイリー新潮</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/shincho/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/12c5b7be771e97429d14515389063650beeb911d?source=rss" target="_blank" rel="noopener">箱根駅伝の本命「早稲田大学」の不安材料とは…最大の注目は「復路7区」…「山の名探偵」「令和の三羽ガラス」が揃った最強チームに死角はあるか(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2027-01-02 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/18ab068532b93920fcde2ee4a9e59ebdf29efa0e?source=rss" target="_blank" rel="noopener">「減税すれば店頭価格が安くなる」は“甘い幻想”　年5兆円の「消費減税」は誰のため？(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2027-01-02 05:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dd1e15ae953e570a5f348cc6ce803c194da47f2c?source=rss" target="_blank" rel="noopener">地方から東京に移るのは「引っ越し」「上京」なのに、都市から地方は「移住」と呼ぶナゾ…「こちら東京からの移住者の方です」と紹介されるのにも違和感(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 16:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/33ee94d85e2f00ae9ec02d30bc0c881590a6e492?source=rss" target="_blank" rel="noopener">新年の風物詩「サッカー元日決戦」が“天皇杯”を冠する理由　天皇家と宮家がスポーツ日本一を顕彰するシステムの背景(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 13:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b0316b012320e9ee9533c5ef98af9c8ca49169e9?source=rss" target="_blank" rel="noopener">「年金生活なので逆にもらいたいくらい」71歳女性の切実な本音…3人に1人がお年玉にモヤモヤ　“お年玉キャンセル界隈”の言い分(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 12:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/42b681d02325ecdb83d37646586632d513013bb8?source=rss" target="_blank" rel="noopener">「日芸落語研究会、高田先生の直系です」…希代の放送作家・高田文夫を驚かせた「2026年ブレイク俳優ナンバー1」の衝撃発言(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 12:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b8af20ba486b22127c4d8390ebb2c97e34b8a18f?source=rss" target="_blank" rel="noopener">「その話を聞いたら、俺もたまらなかったよ」…談志・たけしと伴走した男「高田文夫」がグッときた“ライブ音源”　2026年に旅立った芸人が30年近く大事に持っていた理由(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3f7f1c139ab7c722fb1479713a2f2aad4d28e987?source=rss" target="_blank" rel="noopener">初夢について訊かれた星野仙一さんが「見ましたね。私が宙を舞っていました」と答えてニヤリ…取材したアナを唸らせた“闘将”の当意即妙(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 11:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/18ecea0a790c4a8a0237a0de22f5bd999a922aa8?source=rss" target="_blank" rel="noopener">京都ではなく東京から“国宝が続出”しそう…文化財としての評価が高まる「東京の名建築」　首都に集中する“明治以降の傑作”を紹介(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f1e17558dcf85c2c5c728dad761fde1272d71b67?source=rss" target="_blank" rel="noopener">採用側は“重視しない”と言うけれど…それでも「学歴差別」はなくならない　専門家が分析する“学歴コンプレックス”の正体(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 05:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/13cd78081fef97928e34c75e224d8c9ee9ed9a4e?source=rss" target="_blank" rel="noopener">もはや「紅白歌合戦」ならぬ「トンチキ合戦」…NHKがグローバル路線から一転、“バカバカしさ”に活路を見いだしたワケ(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 11:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c1e4bc56a2391105e34cce2770a9624fbca934c4?source=rss" target="_blank" rel="noopener">辛口コラムニストが選んだ意外すぎる「2026年のベストドラマ」　より明確になった「テレビドラマの凋落」(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 11:04</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/209d50a58ef22b855bf1d89a8944968ff828724a?source=rss" target="_blank" rel="noopener">辛口コラムニストが選ぶ2026年ワースト＆ベストドラマ　ワースト第2位は「あまりに押しつけがましい」日テレ作品(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 11:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2841f8de5e6d75390e2f99625c953af0cc41f4f8?source=rss" target="_blank" rel="noopener">2026年「ドラマ総まくり」　辛口コラムニストが「VIVANT」をまさかのワースト作品に選んだ理由(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 11:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/31f81a68062a00ea8450213ca9578ea0c00548a5?source=rss" target="_blank" rel="noopener">「いま教師が逃げ出したらいかんのです！」　武田鉄矢が大切なセリフをあえて“博多弁”で熱弁する理由　「金八で改めて“方言のパワー”を思い知りました」(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 11:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b656e9bfc0e79f971099163a6c615888688a55a2?source=rss" target="_blank" rel="noopener">いまもラジオで語り続ける武田鉄矢が“喋りの師匠”と仰ぐ国民的歌手…「下ネタもいやらしく聞こえないし、女性リスナーの心を掴むのが上手」(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/068a5937807c2e0d2143f6e736565d401163b8b9?source=rss" target="_blank" rel="noopener">「痛み止めで一番効くのは…」　薬の悩みに専門家が回答　中性脂肪値が下がる薬は？(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 10:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/357053ecf62272558fe0e63274422fca8fd5a6a9?source=rss" target="_blank" rel="noopener">拉致された弟を取り戻したが、「家族会」を離れ一匹狼に…　蓮池透さん、激動の生涯を振り返る(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 10:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/299a5043aa415d3536becaff0dd1ecd8ecae631f?source=rss" target="_blank" rel="noopener">安田成美はなぜ朝ドラを途中降板したのか　NHKが発表した「体調不良」とは異なる内幕と、降板をけしかけた“ベテラン女優”の存在(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 10:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/902b8ca405c2b1391b6a61bfa1a822eeed772e9e?source=rss" target="_blank" rel="noopener">「お母さーん」と泣き叫ぶ声が響き…子供2人の前で内縁の妻を刺殺した男　10年の逃亡生活を終わらせた「テレビの公開捜査番組」(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 09:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5e0e2445062f43e743e578050f4ecea9f2e8eaf2?source=rss" target="_blank" rel="noopener">【世田谷一家殺害事件】　被害者の「95歳母」は介護施設に入居、犯人逮捕の一報を待つ…未解決のまま26年、途絶えた「真夜中の儀式」(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 08:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/561dbb75ca3da3916281c08fac9d5cb2c18ddda7?source=rss" target="_blank" rel="noopener">「うちの息子だよ。奥にいるよ」…“必死の地取り”でたどり着いた女性メッタ刺しの「通り魔」犯（35）　「父親を殺す練習を…」　凶悪犯が“落ちた”瞬間を捜査を指揮した「警視庁管理官」が語る(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ed8174d218b4d9743fff024ad7b339e308643226?source=rss" target="_blank" rel="noopener">渋谷区で36歳女性がナイフでメッタ刺しに　カメラに映った「黒いジャンパーの男」を追うと、驚きの事実が…現場に臨場した「警視庁管理官」が綴った「通り魔捜査の裏側」(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 08:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5a1c112c8be95f9260390a8ed6885ac665644d35?source=rss" target="_blank" rel="noopener">「あえて難しいキーで作っていた」　石川さゆりの「津軽海峡・冬景色」はなぜ名曲になったのか　作曲家・三木たかしの娘が明かす父の“こだわり”(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 05:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/487d07bbd71ebc1ea9b1f5731fe4e2748a852864?source=rss" target="_blank" rel="noopener">日本中が「ちいかわ」に夢中になった2026年…46歳“古参ちいかわおじさん”は正直ちょっと寂しかった　そんな心をほぐしてくれた「あるキャラの言葉」(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/81fd4d78a5d6e7671268a1272f337cfd3a0db750?source=rss" target="_blank" rel="noopener">「チベット仏教修行者の脳のガンマ波は30倍」　グーグルも取り入れる「瞑想」の科学的な効果　「日本人にとって特別なものではない」(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 10:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/543fd12c812f96bee0f2717be4192a474b9fd26f?source=rss" target="_blank" rel="noopener">「17歳の時に関係を強要された」と告白された過去も　森本レオさんが逝去　「晩年は妻からの月20万円の送金で生活」【2026年に亡くなった有名人】(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 10:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/74d50beef6abf7b4de2f749fc471a82e0d9fd6cb?source=rss" target="_blank" rel="noopener">「亜紀ちゃんもこの下で歌ったシャンデリアが壊れて…」　没後3年「八代亜紀」ゆかりのキャバレー社長が語る「震災と復興」(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 09:03</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d434a365d22b268a0d1c13b03a54b73e87bb6400?source=rss" target="_blank" rel="noopener">新興宗教、赤坂芸者、経済的困窮…「昭和天皇」が苦悩　知られざる「元皇族」たちの「スキャンダル」(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 09:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/296ad0fb0d00643fb1973c0794eb4b2ae05acb08?source=rss" target="_blank" rel="noopener">「子供に飢えてしまったのではないか」…29歳「愛人」の先輩社員を射殺した46歳「元子爵令嬢」　最高裁から“異例の温情判決”を引き出した手紙の中身(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 09:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/58b2632bf906cf496620a97016993aa8e203fb2c?source=rss" target="_blank" rel="noopener">46歳「元子爵令嬢」が29歳「愛人」の先輩社員を射殺…昭和の師走に起こった衝撃事件　散弾銃に火を噴かせた“挑発的な物言い”とは(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 09:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dbdaae555c7d297f58c3b27341c575f44bc677c4?source=rss" target="_blank" rel="noopener">奥山佳恵が52歳で選んだ離婚　夫の定年も子どもの独立も待たない…50代女性の「まだ輝きたい願望」と“熟年離婚の前倒し”(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 08:07</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6f8ba834a0bebd0663589ca4e055d077f6dc98fe?source=rss" target="_blank" rel="noopener">“悲願”の消費減税も高市政権の支持率が「ドーンと落ちる」リスク…「公邸にこもって猛烈とSNSを発信する」高市首相の人気はいつまで続くか(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8ad5499ba21adb6af1807081f653f435f110ee69?source=rss" target="_blank" rel="noopener">高市政権の支持率が高いのは「国会に顔を見せないのに、自分の宣伝には余念がないから」…ビジュアル戦略に政治資金1300万円も「メッキがはげないための工夫」か(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 08:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/422c83efc2018babf5a21fbadc49b98fa7cfe629?source=rss" target="_blank" rel="noopener">「大河脚本家がNHK批判」記事も　「紅白歌合戦」の倉本聰さん追悼企画がサプライズである理由(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 06:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6a386cd90b617a340ea4498e193061266e2f28c0?source=rss" target="_blank" rel="noopener">26年ドラマ「悪役グランプリ」開幕！　優勝は大ブレイクしたベテラン女優　「憎々しさの中に麗しさが…」　(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 06:05</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b0f0f980a1fc8ac2dc5cad7cf0c1bb91b08faa9e?source=rss" target="_blank" rel="noopener">初競りで5億円超のマグロを落札…新春の顔「すしざんまい」の狙いは“宣伝効果”だけじゃない(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 05:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3cc7a1bc79a7a9e88a5a6cc925d2b70b728428bf?source=rss" target="_blank" rel="noopener">「今の状況をパンチくんが知れば悲しむはず」急死で広がる“飼育員批判”と“陰謀論”…専門家は「園の判断や処置は適切」(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 05:58</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f92a66a8a3473c75ff8de4e7159d7a5321dccbfe?source=rss" target="_blank" rel="noopener">【馬喰町駅突き落とし】張容疑者の母親は「遺族への謝罪を拒否」　息子のDVを受けて「キリスト教系の新興宗教にハマった」(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 05:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/655b4fd58d32850dfdbbda372055bc91181f2455?source=rss" target="_blank" rel="noopener">なぜ法務省は「死刑執行の順番」を明かさないのか　年間3人は「通常ペース」も“97人待ち”に「遺族感情を軽視」「世論を反映していない」と批判の声(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 14:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1858a911e3e07c9210411497d0b1cf4f4246477c?source=rss" target="_blank" rel="noopener">【豊臣兄弟！】「令和の価値観」で戦国時代を描いた代償…史実をゆがめ、武将の尊厳まで奪ったNHK大河の罪(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 12:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0183a90c7ecca4885b4922a3502d710b85573323?source=rss" target="_blank" rel="noopener">面倒だった「妻の実家への帰省」が今では懐かしい…離婚して「子ども部屋おじさん」になった47歳男性　「帰省しない人たち」それぞれの事情(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 11:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6c08258de001dc69f2bdec0f7a00548c07142583?source=rss" target="_blank" rel="noopener">「夫は客間、私は台所で震えながら寝た…」地獄だった正月の“さす九”義実家　もう二度と「帰省したくない人たち」の切実な事情(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 11:09</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6ca26e9aef983ae0404e290c363a68cd4196c8d0?source=rss" target="_blank" rel="noopener">家庭内で「ブラッサム」禁止令！　人気漫画家の家で起きた朝のドラマ　娘は「なんであんな急に男の先生の家まで押しかけるの？」と…(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/da87c72d9ed071b44d6a1f7323e172a692610cd7?source=rss" target="_blank" rel="noopener">「自分は死んでもおかしくなかったのに…」経営の神様・松下幸之助流「運の考え方」(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 09:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9e9e3d9e67a0e1834e931ddb0cb49f63a206d507?source=rss" target="_blank" rel="noopener">病を押して出演「根津甚八さん」1本限りの復帰作　石井隆監督が感じ取っていた「俺に情けをかけずに撮れ」の意気(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 09:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2a56df770c2fb5e15f33b28fa2f243d0cf6c4c09?source=rss" target="_blank" rel="noopener">「すぐに成功することを期待している人は、投資家には向いていない」　ジム・ロジャーズが語る、亡きバフェットの投資哲学(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e874237a07f721aa6f73a3f4137895997e8db8e1?source=rss" target="_blank" rel="noopener">大阪城天守閣が「重要文化財」に…とはいえ、“鉄筋コンクリート造”で問題ない？　木造での復元にこだわる“本物志向”とどう向き合うべきか(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 08:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/452587f448a5c5ef54625571d8ac3b7e5707d3be?source=rss" target="_blank" rel="noopener">「なくした財布が無事戻ってきた！」「暴動が起きない」　日本の美点がマイナスに働くことを見逃してはいけない(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 06:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/560432c5f8169f8365ed07ba291613ba7694a8dd?source=rss" target="_blank" rel="noopener">元ナチス党員でギリシャ系の「カラヤン」が、「フルトヴェングラー」の後継者に選ばれた深い理由(デイリー新潮)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 06:34</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

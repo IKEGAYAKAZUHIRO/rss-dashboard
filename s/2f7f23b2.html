@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2027-01-02 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">FNNプライムオンライン</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/fnnprimev/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/926cf5cacf0b5f5bade276d66f447c59275adddc?source=rss" target="_blank" rel="noopener">【大雪情報】関東甲信　長野県と関東地方北部では3日にかけて大雪の恐れ　24時間予想降雪量は関東地方北部・甲信70センチ（2日午後6時から3日午後6時まで 多い所で）　交通障害に警戒(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 19:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c431127273373167a09a582282f0affd715c1eaf?source=rss" target="_blank" rel="noopener">【大雪情報】北陸・東北・北海道を中心に「警報級の大雪」の恐れ　24時間予想降雪量は北陸100センチ、東北・関東甲信・東海70センチ、北海道50センチ（2日午後6時から3日午後6時まで 多い所で）　交通障害に警戒(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 18:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2e43a98495f02beaa641de157a3abaf05047fe4b?source=rss" target="_blank" rel="noopener">輪島・朝市通り、能登半島地震から3年「もう、おめでとうって言ってもいいんですか」「もちろん。忘れることはないですけど前を向いて」(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 17:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4b0ad119afe4b729beef968cd5a1772324534045?source=rss" target="_blank" rel="noopener">“父親によるDV”ガセ映像や誤情報がSNSで拡散　京都・南丹市の小5男児殺害事件　専門家はSNSの問題指摘と同時にマスメディアに「忘れてはいけないのはその社会的影響力の大きさ」と“注文”も(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 14:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ad633723b688c8c06b0fb237ebf4a604baa040fa?source=rss" target="_blank" rel="noopener">大雪と強風で交通機関に乱れ　仙台初売りの2日は仙山線の運休が決定…3日まで影響か　JR在来線と新幹線の影響まとめ〈宮城〉(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 13:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fa04b0ebee5baf2cf0a0c363cf7ebb8d078b4a1d?source=rss" target="_blank" rel="noopener">「愛称は天草クリオネ」熊本・天草の海で『新種』発見　クリオネのような泳ぎも長い胴体で体長3センチほど【熊本発】(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 13:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/283a1b3253d83232ba773949dafd46f19e30bfc0?source=rss" target="_blank" rel="noopener">【大雪情報】関東甲信 　正月三が日は長野県と関東地方北部では大雪の恐れ　24時間予想降雪量は関東地方北部・甲信70センチ（2日午前6時から3日午前6時まで 多い所で）　積雪や路面の凍結によ交通障害に警戒(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 12:31</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/678388f7f88f09a9df5f2cd26ce347e69ff7dad7?source=rss" target="_blank" rel="noopener">神戸「旧オリエンタルホテル」の屋上にあった「いまも神戸の海を守る“意外なもの”」とは　神戸名物「大貝」スジ焼きそばを堪能した兵動さんが職務放棄!?【兵動大樹今昔さんぽ】(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 11:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/76c7f4b4e6ca076521620278f92cd63831fe414f?source=rss" target="_blank" rel="noopener">「考えてきたら全部すべる」間寛平さんが明かす“笑い”の流儀　妻も全公演に同行　新喜劇出前ツアー福井公演の舞台裏に密着(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5f7b0529b3ffa0ec0217fb2177493297736179bc?source=rss" target="_blank" rel="noopener">【大雪情報】正月三が日は北海道から北陸では大雪や猛吹雪の恐れ　道路の通行止めや立ち往生など交通障害に警戒　交通への影響が長引く可能性　　　(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 10:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/02276945144b054b63902ddc3dd8d6eaa29764f3?source=rss" target="_blank" rel="noopener">遺棄された男児の遺体「人間味がない。ただ置かれているだけ」と捜査関係者　土もかけられず”隠そうとした形跡なし”　京都・南丹市　小5男児殺害事件　「親族は父親が『怪しい』と…」一家知る人物が初証言(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 10:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/933d77bd6f9f48fa0e2f7921beeccaae4228a3b5?source=rss" target="_blank" rel="noopener">「GLAY」と富山地方鉄道がコラボ　岩峅寺駅の車内メロディに　2027年1月1日から4カ月ごとにGLAYの楽曲3曲を放送(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 10:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/36d82c982eae78df99f1a8cbefdae5f89fcc4a5f?source=rss" target="_blank" rel="noopener">災害時こそ「いつもの味」を　沖縄で必要な食の備蓄は(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 09:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/64ec485a2b976c13700ae8cd5e005ac61cfef95d?source=rss" target="_blank" rel="noopener">171奪三振でパ・リーグ奪三振王に!楽天・荘司康誠がプロ4年目で初タイトル 飛躍を支えた『3つの進化』に迫る(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 09:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/33481078cd58c5de98ad8bf5cc7b19bd5f96ebdf?source=rss" target="_blank" rel="noopener">飛車落ちの藤井聡太竜王に勝利した12歳　将棋の全国大会は準優勝「5年以内にトッププロになれるよう努力したい」　鹿児島・指宿市【2026年12月に読まれた記事】(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c97e6f8630c0ead3f5d01d1aeb921556b1f4ebaa?source=rss" target="_blank" rel="noopener">「実際何が残ったのだろう」原発事故で存在意義を見失った料理人　信じたのは“目利きの力”　天然食材を生かす囲炉裏料理(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8f2ecd8fa9f909c84310e41d8b50bae03a21aeed?source=rss" target="_blank" rel="noopener">【大雪情報】関東甲信　元日から「警報級」の恐れ　3日頃にかけて長野県と関東地方北部では大雪となる所がある見込み　24時間予想降雪量は関東地方北部・甲信50センチ（1日午後6時から2日午後6時まで 多い所で）(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 19:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/483bc05c604dd48da8f2cad125dbc9e673e5b34f?source=rss" target="_blank" rel="noopener">元日から2日は「暴風・猛吹雪」の恐れ　北日本と東日本では「警報級の大雪」の恐れ　24時間予想降雪量は北陸で100センチ（2日午後6時から3日午後6時まで 多い所で）(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 18:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4ec3d2254321b7699f7f5104de08f28af6ae21c8?source=rss" target="_blank" rel="noopener">「老人は猫を飼えない」諦めていた72歳男性…10歳の保護猫と運命の出会い!高齢者と高齢猫をつなぐ新制度 新潟(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 17:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/af4a24e8cec4040daed76e965985d27db0d68bac?source=rss" target="_blank" rel="noopener">突然の衆議院解散「備えが功を奏し」熊本県内は自民党が4議席独占　2027年春の統一地方選挙へ党勢拡大に向けた動き【熊本発】(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 15:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d483024597af08095ef6dd0ab913a1573e6dea30?source=rss" target="_blank" rel="noopener">「早く終わってくれ…」失敗に終わった取引振り返る“元地面師”　地面師事件で逮捕・起訴された司法書士の男　「地面師たち」監修者は「低コストな地面師事件」と指摘(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 12:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6fd2415148878bc89e598dfc955944094ad46fb7?source=rss" target="_blank" rel="noopener">逆転に次ぐ逆転、ふるさとを元気づけた有明高校　被災者を支えた『スポーツの力』レジェンド選手に熊本ゆかりのアスリートも【熊本発】(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2ada9904c730179cb2af0630ca502d57fb9c3227?source=rss" target="_blank" rel="noopener">「480円のままなら廃業も…」燃料費高騰に苦しむ銭湯　4年ぶり70円値上げに安堵も“客離れ”懸念　新潟(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 09:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c0318f86fb1be045b05578da5b63c2e0eaad374c?source=rss" target="_blank" rel="noopener">生徒からの暴力などで教師7人が休職・退職の京都市立中学校　「なぜ出席停止にしない?」保護者説明会では質問相次ぐ「問題行為を行う生徒には波がある」　学校は苦慮と現状説明(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fd61d89796c025a75eeece5cca9e905ab7372e47?source=rss" target="_blank" rel="noopener">おいしさの秘密は「皮7割、身3割」!フライパンで作る「秋サワラ」の塩焼き　バジルやコショウで仕上げると…家庭でもワンランク上の味わいに【岡山発】(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 07:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1bad2bded71f36c1a8c95488c2706077abfd3243?source=rss" target="_blank" rel="noopener">罹患率全国2位なのにワクチン接種率ワースト　子宮頸がん予防策に取り組む沖縄の医療現場(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5c931de5b6485fadfe76078935e3045ce515b93b?source=rss" target="_blank" rel="noopener">中山間地域の公共ライドシェアなどを見据えた実証スタート　スクールバスや公用車を活用した宮崎の新たな移動支援(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/c3b197ceee9435dc852ab0d2d402b7c879332676?source=rss" target="_blank" rel="noopener">西郷隆盛の木像が復活へ　鹿児島大空襲で焼失、南洲墓地に再び…没後150年の節目、2027年9月の完成を目指す(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3ff75e3fce8ffe47f51eb05b0783879c255983e3?source=rss" target="_blank" rel="noopener">「てくてくしゃべり隊」今年出会った158人から厳選!珍ポーズのかかし制作とお互いの顔描き対決(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a528092255b636e1d9ca0104b5eaa939bdc96388?source=rss" target="_blank" rel="noopener">バイオマス発電施設の周辺に散乱するごみ　公害防止協定は発効せず…住民が募らせる不信感　再エネに問われる「地域との共生」(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/05507293cc422a17bfd46e7b6fa4773a02170162?source=rss" target="_blank" rel="noopener">明徳・馬淵監督《5連続敬遠》試合で勝ち切れたのが「私は誇り」「棚からぼた餅は一番近くにいる者が拾う」組織づくりの極意語る(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 21:02</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/fb095030953c8d679971630bd7d772a3d4b248a4?source=rss" target="_blank" rel="noopener">【年末回顧】高知・足摺海底館　大河ドラマ『ジョン万』前に営業終了　改修費5億、老朽化で再開断念　650万人が訪れた海中展望塔(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 20:35</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0cbb41c76abc1914e28013be75b3940514737065?source=rss" target="_blank" rel="noopener">元日から強い冬型の気圧配置　日本海側では「警報級の大雪」のおそれ　年始のUターンに影響か　24時間予想降雪量は関東甲信・東北・北陸は70センチ、東海・近畿・北海道は50センチ（1日午後6時から2日午後6時まで 多い所で）(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 19:16</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0581c23b5fd9bc3aae5e75837fbd78e6c17e6900?source=rss" target="_blank" rel="noopener">昭和から令和へ受け継がれる思い　“幻のピアノ”エラールが迎賓館へ!購入に尽力した祖父…90年超の時を経て響く音色に孫も感動(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 19:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/59beb02773137391417f0cd79eff1261119f3e2f?source=rss" target="_blank" rel="noopener">最愛の娘を失った母親が向き合う日々　郡山駅前の受験生死亡事故からまもなく2年　思い出すことは苦しいが、忘れることはできない(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 15:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d95c5c64ed293e95da9a3892a10f6be251f3f70c?source=rss" target="_blank" rel="noopener">「規格外」の野菜が“変身”　発想と技術で新たな食体験　「カフェ×生産者」のタッグで長崎の食材に新たな命を吹き込む(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 11:43</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7915241d4490142ae77b21743412bd97cb283bc7?source=rss" target="_blank" rel="noopener">「絶対100％ない」偽装否定も…取材後に店のホームページから「国産」消える　“国産のみ”うたう店のウナギ　実は中国産　繰り返されるウナギの産地偽装の実態(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 11:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/37d16a75c1ec1d60cdc7ba8bf089c1516c3a0e6d?source=rss" target="_blank" rel="noopener">「また同じところが動くだろう」校舎を貫くように現れた『活断層』　熊本地震で動いた日奈久断層を山村武彦所長が取材【熊本発】(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7f297432565e528fadde9e675907796007aec0b7?source=rss" target="_blank" rel="noopener">2026年、秋田経済に大きな転機　総事業費2兆円規模のAIデータセンター構想と東北電力の国内最大級施設の誘致計画　期待される経済効果と課題(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 11:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2b9b1c13c121cc10de7cae22b8c6429d0b83d51b?source=rss" target="_blank" rel="noopener">「和の調味料」とのコラボが絶妙…冬にかけてうま味がアップ!瀬戸内海産の「紅葉鯛」を“ユッケ風なめろう風”カルパッチョに【岡山発】(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 10:06</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ece0e65c56ed4ff1cd644a5fb409dd51e97d85ff?source=rss" target="_blank" rel="noopener">果たして当時の事業は今…平成元年にかけ全国の自治体に配られた『ふるさと創生1億円』現在も地域で受け継がれる思い(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 10:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0fe0030e2389f7359e9d0a527a839e6a2b25da14?source=rss" target="_blank" rel="noopener">「黒カビは死滅しても危険!」“加湿器肺炎”に注意　重症化すると呼吸困難も…　感染予防に使った「加湿器」のカビや細菌が原因に「水の継ぎ足し＆ミネラルウォーター絶対NG」医師が解説(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/49774f856facbb680bcbda5b0d8df124dbf6dd78?source=rss" target="_blank" rel="noopener">「レベル4が出たら避難」　変わる雨・変わる防災、新設「危険警報」の現在地　 あのニュースの今2026【山形発】(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 08:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ca1e9fc426b86184da3fea76e9ba9a4e96c20b0a?source=rss" target="_blank" rel="noopener">認知症、寝たきり…高齢の犬12匹が暮らす「老犬ホーム」に密着　「みてあげられない、ごめんね」泣きながら愛犬を預ける飼い主も　【広島発】(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 08:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5a94c0bf9238f545e8a00c14537e247859a9f803?source=rss" target="_blank" rel="noopener">元ソニー技術者が祖母の味を復活させた　19年ぶり「桃源ラーメン」再開の軌跡【2026年読まれた記事】(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 07:30</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/16c6bf84261de4576633e81b7db66e7dcf0bd904?source=rss" target="_blank" rel="noopener">【独占】暴力問題で広陵高校を“排除”された中井元監督は今…　甲子園準優勝の元キャプテン「やっぱ中井ってすげえなと言われる場所を」　【広島発】(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 07:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a4f7941be5a59dffe18d05ae2b51914777781288?source=rss" target="_blank" rel="noopener">設置で被害が半減!?地震に備えて知っておきたい「通電火災」と「感震ブレーカー」(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 06:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ce7f6140b3541bb80e841665e148a3285824f6e4?source=rss" target="_blank" rel="noopener">「自分の子どもが運動会で1位になったような気分」 石川テレビ「きょうの逸品」再生回数ランキング、1位は金沢の銀シャリ定食(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 05:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ffce0b59f78eb9d3df968feca0af4bb93ead2abc?source=rss" target="_blank" rel="noopener">「同じバスに乗っていれば」高校生ら20人死傷の磐越道バス事故　顧問の後悔が問いかける部活動遠征の安全管理　生徒の命を守る新たなルール(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 20:00</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d7ca532340c699610c44467ba8461d2406310d66?source=rss" target="_blank" rel="noopener">元日から「冬の嵐」か　全国的に「警報級の暴風や大雪」恐れ　2日から5日頃にかけても寒気が居座る見込み　交通に影響が出る可能性(FNNプライムオンライン)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 18:46</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>建築ニュース Dashboard</title>
+  
+  <meta name="robots" content="noindex,follow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>%F0%9F%94%A5</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/rss-dashboard/static/css/theme.css?v=1796275425" />
+  <script>
+    // 論理 URL → 実 URL。静的モード (GitHub Pages) では書き出し済みファイル s/<hash>.(html|json) へ。
+    // ⚠ 規則は app/static_urls.py と完全一致させること (片方だけ変えるとリンク切れ)。
+    window.APP = (function () {
+      const STATIC = true;
+      const BASE = "/rss-dashboard/";
+      const JSON_PATHS = new Set(["/api/tab1/hitrate", "/api/tab1/events", "/api/tab2/frequency", "/api/tab2/cooccurrence"]);
+      const FIXED = { "/": "index.html", "/map": "map.html" };
+      function clean(params) {
+        const o = {};
+        Object.keys(params || {}).forEach(k => {
+          const v = params[k];
+          if (v !== null && v !== undefined && String(v) !== "") o[k] = String(v);
+        });
+        return o;
+      }
+      function fnv1a(str) {
+        const bytes = new TextEncoder().encode(str);
+        let h = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+        return ("0000000" + h.toString(16)).slice(-8);
+      }
+      // Python の sorted() と同じ順序 (UTF-16 ではなくコードポイント順) — キー名は ASCII なので差は出ない
+      function key(path, p) {
+        return path + "?" + Object.keys(p).sort().map(k => k + "=" + p[k]).join("\x01");
+      }
+      function file(path, params) {
+        const p = clean(params);
+        if (!Object.keys(p).length && FIXED[path]) return FIXED[path];
+        return "s/" + fnv1a(key(path, p)) + (JSON_PATHS.has(path) ? ".json" : ".html");
+      }
+      function url(path, params) {
+        const p = clean(params);
+        if (STATIC) return BASE + file(path, p);
+        const qs = new URLSearchParams(p).toString();
+        return path + (qs ? "?" + qs : "");
+      }
+      return { STATIC, BASE, url, file };
+    })();
+    // 静的モード: htmx の GET (hx-get / htmx.ajax / フォーム送信) を書き出しファイルへ振り替える。
+    if (window.APP.STATIC) {
+      document.addEventListener("htmx:configRequest", function (evt) {
+        const d = evt.detail;
+        const u = new URL(d.path, "http://x");
+        if (/\.(html|json)$/.test(u.pathname)) return;   // 既に APP.url で変換済み
+        const params = {};
+        u.searchParams.forEach((v, k) => { params[k] = v; });
+        Object.keys(d.parameters || {}).forEach(k => { params[k] = d.parameters[k]; });
+        // 新施設マップの地方絞り込みはブラウザ側で行う (地方×日数×用途の全組合せは書き出さない)
+        if (u.pathname === "/map/topics") {
+          window.__mapRegion = params.region || "";
+          delete params.region;
+        }
+        d.path = window.APP.url(u.pathname, params);
+        d.parameters = {};
+      });
+    }
+  </script>
+</head>
+<body class="min-h-screen">
+  <header class="app-header">
+    <div class="max-w-screen-2xl mx-auto px-6 py-5 flex items-baseline gap-3 flex-wrap">
+      <a href="/rss-dashboard/index.html" class="text-xl font-semibold hover:text-[var(--accent)] transition-colors no-underline">建築ニュース Dashboard</a>
+      <span class="app-muted text-sm">建築事件・事故 巡回ツール（毎日AM07:00更新 / 2027-01-02 07:45 時点）</span>
+      <nav class="ml-auto flex items-center gap-2 self-center">
+        <a href="/rss-dashboard/index.html" class="nav-mode active">📋 ダッシュボード</a>
+        <a href="/rss-dashboard/map.html" class="nav-mode ">🗾 新施設</a>
+      </nav>
+    </div>
+  </header>
+
+  
+<div class="tab-bar">
+  <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-nowrap items-baseline gap-3">
+    <span class="app-muted text-sm">配信元リーダー (DB から最新50件)</span>
+  </div>
+</div>
+
+
+  <main class="max-w-screen-2xl mx-auto px-2 sm:px-6 py-6">
+    
+<div class="flex items-baseline justify-between mb-4 flex-wrap gap-2">
+  <h2 class="text-xl font-semibold">週プレNEWS</h2>
+  <div class="flex items-baseline gap-3 text-xs">
+    <span class="app-muted">50 件 (最新50)</span>
+    <a class="link" href="https://news.yahoo.co.jp/rss/media/playboyz/all.xml" target="_blank" rel="noopener">元 RSS を開く ↗</a>
+  </div>
+</div>
+
+
+  <ul class="space-y-4">
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2a966179bc5b4704425be719387fa8655e225ef2?source=rss" target="_blank" rel="noopener">【SAM（TRF）× 古川俊治（デジタル大臣）】仲良し「いとこ」ペアでEZ DO対談!!(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2027-01-02 06:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7f9c9ed2875755a15592ddf76007bce94601c91b?source=rss" target="_blank" rel="noopener">「接客と清潔感にスランプはない」。元ヤクルト・大塚淳さんに聞く「豚基地」とセカンドキャリア【山本萩子の６−４−３を待ちわびて】第251回＜前編＞(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 17:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5c16772113d77abbdd300067a29d3d1e6e8ed3f1?source=rss" target="_blank" rel="noopener">【煮干しパン粉のパスタ】天国すぎてもはや理解が追いつかないイタリアン「ウシータ」で、昼間から幸福な忘年会を：パリッコ『今週のハマりめし』第271回(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 11:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/7e0a9a7358a6772e0c108ae6a73902c2fec9fe68?source=rss" target="_blank" rel="noopener">伝統か蛮行か‥‥。韓国で禁止直前の「犬食文化」を現地取材(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 08:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/f31b8a37bc56d00aaa4d4db811cdfd669b5889c3?source=rss" target="_blank" rel="noopener">物価高をねじ伏せる&#34;激安底値カレンダー2027&#34;！　AIは絶対に教えてくれない「賢者の買い時」がわかる！(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2027-01-01 07:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6d2873a3b337c7dd6b5718ab9a9209dfe1d28bae?source=rss" target="_blank" rel="noopener">コレで年越し！　なんでも【麻辣化】カンタン味変大作戦!!＜野島慎一郎のバカレシピスペシャル＞(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 11:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/51152dfa32ff701cca51a70914d6f92342a1fc11?source=rss" target="_blank" rel="noopener">謎の赤い液体入りボトル発見で警察沙汰に!?　漂流ゴミから垣間見える北朝鮮の暮らし(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-31 08:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d62237218fbf8170ea2b39453918d9da22275c41?source=rss" target="_blank" rel="noopener">グラビアとモデルを両立する菊地姫奈が語る、異なる美しさを追求するための努力「その場で&#34;求められる自分&#34;でいるために、100g単位で体重管理しています」(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 20:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/55f9e6beca1256a1f77bfbef4b3a64f8289cad18?source=rss" target="_blank" rel="noopener">令和最新版の登場に振り返る！　平成「INFOBAR」史【山下メロの平成レトロ遺産：139】(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 17:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/cd2eb013354b73ac5133cf0564bd769c95d94333?source=rss" target="_blank" rel="noopener">出雲、全日本を制して3冠に王手！ 早稲田大学「山の名探偵」工藤慎作と、2年生エースの鈴木琉胤（るい）が語る「箱根駅伝の勝算と&#34;今年どうしても勝ちたい&#34;理由」(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 12:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3b60552fbc61956fcaab6fff18508c63f21638ff?source=rss" target="_blank" rel="noopener">専門家が独断のみで決めた!!　週プレ『やりすぎバイク・オブ・ザ・イヤー2026』(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 11:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9bc71713d401076e6ee734ecfdccdca1d52cd759?source=rss" target="_blank" rel="noopener">倒れて始まり、吐いて終わる!?　目の見えないお笑い芸人・濱田祐太郎が振り返る「人生初だらけだった2026年」(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 08:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e67306c97adda882d993752bf6504fcd9b5c74b7?source=rss" target="_blank" rel="noopener">「第3子に1000万円政策」に疑問の声も...。60年後に人口半減予想の日本の少子化に有効策はある？(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 07:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/94bbf27df8da7ca6a90907b995abf93cdb5b3b95?source=rss" target="_blank" rel="noopener">全国で火を噴くAIデータセンター「ドミノ訴訟」最前線！　反対署名も調停も無視され、国は縦割りで機能不全。各地の住民運動がついに臨界点へ!!　外資事業者と直接対決!!(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-30 07:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/530d59cf88a70d597a020503a9e422d3ad0d11d4?source=rss" target="_blank" rel="noopener">【短期連載：伊藤千飛】ボクシング日本バンタム級　最強挑戦者決定戦　＜⑤千年メダル＞(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 17:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b4eafd63af9d83dc8c3501aaccbeddaca8d1fa4c?source=rss" target="_blank" rel="noopener">「格闘技界のアイドルになりたい」。『超RIZIN.6』出場で話題の桜庭大世が目指す、格闘技界のスーパースター像(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 17:20</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9ce1edb58e431bb548eabee2eccd65e321844f5c?source=rss" target="_blank" rel="noopener">父・桜庭和志のラストマッチの相手、青木真也を「愛を持って介錯したい」──息子・桜庭大世が大晦日決戦『超RIZIN.6』を語る(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 17:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/798d052f0fd638001af1922222637cc392b7ec91?source=rss" target="_blank" rel="noopener">今村聖奈騎手の初G1と無敗馬モンローウォーク！　じゃいが2026年の競馬を振り返る【じゃいの人生は最高のギャンブルだ】第242回(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 11:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1661e2e4e44a2da086bfbb90d6634334550d4f2b?source=rss" target="_blank" rel="noopener">EVへの特例加算の公算も‥‥。自動車重量税にくすぶる不公平感(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 08:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0a10ef9654ca9a3c690295fb52aa5c15c5e5787b?source=rss" target="_blank" rel="noopener">〝世界のTK〟高阪 剛が語る専大柔道部時代。レスリング部への出稽古で大物プロレスラーとの夢の対戦が実現していた(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 07:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/ecd71b187c172ac7e834602b7bc7a301747fa41e?source=rss" target="_blank" rel="noopener">究極の&#34;ドパガキ製造機&#34;！　中国発〈ショートドラマ〉のヤバすぎる中毒性(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-29 06:10</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3653fbca880a0689b6f09363548f60d0cdbab2e0?source=rss" target="_blank" rel="noopener">【短期連載：伊藤千飛】ボクシング日本バンタム級 最強挑戦者決定戦　＜④拝啓 49歳の少年よ＞(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 17:59</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4b4ee3422eaaa2845bb16ac219ae0b910069820b?source=rss" target="_blank" rel="noopener">旅行や帰省でも活用したい！　最新のスマホアクセサリー【即買いガジェット】(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 11:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/1aa3de3505215cf99ce69722691ea20a14876d2c?source=rss" target="_blank" rel="noopener">『キン肉マン』大好き作家・燃え殻×爪切男の先月の肉トーク!! vol.64【コミックス派はネタバレ要注意!】(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 10:14</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a6b5a2f19731d36ef11aa5f4887642a05ad48836?source=rss" target="_blank" rel="noopener">ガバナンスへの強い懸念も...。防衛省が繰り返す「私的」という詭弁（きべん）(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 08:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9da700debe2ee537d5a8525edf0139c3bec81adf?source=rss" target="_blank" rel="noopener">輝く！週プレやりすぎカー・オブ・ザ・イヤー2026！　MT車からミニバン、まさかのカートまでが大接戦!!(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 07:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/3d01df10315555dff3c56ea79c12891bd52a7c73?source=rss" target="_blank" rel="noopener">北陸新幹線延伸、「千年の愚行」を巡る仁義なき攻防！　事業費5兆円超、地下水の枯渇懸念、不可解な黒字算定に揺れる古都...(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-28 07:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8eb74b168d6ae5a6fe94c0d77e5f54f3be142ab9?source=rss" target="_blank" rel="noopener">『キン肉マン』大好き＆絵心ある芸人なすなかにし・中西茂樹の「超人募集」漫談【ヒマワリー編】(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 23:42</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6591a29185e6e72aff734b39473154371ecfc698?source=rss" target="_blank" rel="noopener">&#34;ゆで原画&#34;第43回！　まもなく発売『キン肉マン』最新JC95巻を読む前に......前巻94巻をベストシーンでおさらい!!(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 23:32</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/64eaed05b6b95f6f65a150d820612141bb9e2900?source=rss" target="_blank" rel="noopener">おぎぬまXのキン肉マンレビュー【第64巻編】～捕食者が捕食される時！運命の王子、参戦!!～(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 23:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4c04f373dd547e50c31a05f21733589e43143578?source=rss" target="_blank" rel="noopener">ゆでたまご先生、バルセロナの熱狂に大興奮！　世界的コミック展示イベント「マンガ・バルセロナ」でトークショー＆サイン会に登壇!!(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 23:01</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/dfc9be35596003911d324b455f9bb53291ccf335?source=rss" target="_blank" rel="noopener">【短期連載：伊藤千飛】ボクシング日本バンタム級 最強挑戦者決定戦＜③2022年12月13日の記憶＞(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 17:56</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/24a5e9be31663577f923b36d521b93eaf23206e3?source=rss" target="_blank" rel="noopener">五輪メダリストも、目標がないと運動できない。ハイロックス人気に見る「出口」の力【松田丈志の手ぶらでは帰さない！ ～日本スポーツ＜健康経営＞論～ 第35回】(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 10:40</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/8894a19793f065950a97edd224bc541a12188e24?source=rss" target="_blank" rel="noopener">堀元 見と西田亮介が語り尽くす2026年「AI激ヤバ事件簿」(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 06:51</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/2f71431b0108885d702e8b03c7fa3b2e2eac2e33?source=rss" target="_blank" rel="noopener">過熱する外食大手&#34;朝食バトル&#34;の勝者は誰だ？(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-27 06:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/6b643d24e42adca95fa2e78f39e1e111a2837674?source=rss" target="_blank" rel="noopener">【短期連載：伊藤千飛】ボクシング日本バンタム級 最強挑戦者決定戦＜②アオハル＞(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 17:57</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/9a32924c59d4917bfa2e69c468960d3e6beb349c?source=rss" target="_blank" rel="noopener">日本有数の映画ガイド・高橋ヨシキが『Y2K』をレビュー！(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 17:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/25a2e936d4b1b2da1fae9d6dfc52e6ae69c7242d?source=rss" target="_blank" rel="noopener">桂浜水族館の&#34;イケメン飼育員&#34;＆カワウソさんがメインのデジタル写真集を発売！「ハマスイに来るまで&#34;イケメン&#34;なんて言われたことないです！」(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 13:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/b04c1f6d0b7a5001693d9aed30277e5aafd02fa8?source=rss" target="_blank" rel="noopener">『キン肉マン』50周年カウントダウンラジオ特番『ゆでたまご嶋田・中井のどろぬまの世界』が12月27日(日)に放送決定！(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 13:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a2bfba3d234f0126e8f101d9b43be5348e9c22ff?source=rss" target="_blank" rel="noopener">【ピエール瀧の「萌え萌やしソバ探訪録」】35杯目「卵黄とニラで映えまくり！　代々木上原のニラモヤシソバ！」(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 12:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/5a280bbb9c89c412663d450697b4cc446a78f7b7?source=rss" target="_blank" rel="noopener">漫画家・小田原ドラゴンと彼女を特別インタビュー【連載第53回】(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 12:11</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/877d963c39db44e6ce4ab5d8720ebfd7ade5dba2?source=rss" target="_blank" rel="noopener">【「新型コロナウイルス学者」の平凡な日常】 G2P-Japanフランスツアー2025～モンペリエ（後編）(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 08:22</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/d4398b8367f19c9911e7b0f4de84d193e049758a?source=rss" target="_blank" rel="noopener">【「新型コロナウイルス学者」の平凡な日常】 G2P-Japanフランスツアー2025～モンペリエ（前編）(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 08:12</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/57a8901c3c4f94aeaa4b18afcec509e22c796723?source=rss" target="_blank" rel="noopener">国民が政治家にお願いしたい「議員定数削減」よりも&#34;ホントに身を切る改革&#34;(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 06:41</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/4038bcc2ab99809e5c5b63f694484f7c5b8f6767?source=rss" target="_blank" rel="noopener">がんばれ！　牛丼チェーン「松屋」を（勝手に）向上委員会が発足!!(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-26 06:25</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/909c4d7b69c0333000038a2ecf731b643d689053?source=rss" target="_blank" rel="noopener">【短期連載：伊藤千飛】ボクシング日本バンタム級 最強挑戦者決定戦 ＜①補欠少年の夢＞(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 17:55</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/01c02e7995a3fa303b2a8c3035fb5408a50261a2?source=rss" target="_blank" rel="noopener">山本萩子の2026年野球10大ニュース【山本萩子の６−４−３を待ちわびて】第250回＜前編＞(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 17:34</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/a8a7308ba63baa7737d9269a5c1246c7b64ed650?source=rss" target="_blank" rel="noopener">日本有数の映画ガイド・高橋ヨシキが『シークレット・エージェント』をレビュー！(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 17:13</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/e2df7445331f550ac49363a36142c684b7ecede0?source=rss" target="_blank" rel="noopener">【琉球やきめし】まるで現地にトリップしたかのような沖縄酒場のシメは、チャンプルー風の絶品チャーハン：パリッコ『今週のハマりめし』第270回(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 11:50</div>
+        
+      </li>
+    
+      <li class="app-card p-4 border-l-2" style="border-left-color: var(--accent);">
+        <a class="link font-medium text-base" href="https://news.yahoo.co.jp/articles/0352bd4f1a03fc4133ce6839c0d638c62ac35670?source=rss" target="_blank" rel="noopener">【チャーまん】もち米で作った五目チャーハンを肉まんにギッチギチに詰め込んだ、もっちり食感が楽しめる新中華まん！＜野島慎一郎のバカレシピ＞(週プレNEWS)</a>
+        <div class="app-muted text-xs mt-1">2026-12-25 11:40</div>
+        
+      </li>
+    
+  </ul>
+
+
+  </main>
+
+  <script>
+    // Plotly common layout — reads from CSS variables so theme.css drives the colors.
+    window.appPlotly = (function() {
+      const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function colors() {
+        const c = [];
+        for (let i = 1; i <= 8; i++) c.push(css(`--chart-${i}`));
+        return c;
+      }
+      function layout(extra) {
+        const text = css('--text');
+        const muted = css('--text-muted');
+        const border = css('--border');
+        return Object.assign({
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          font: { color: text, family: 'inherit', size: 12 },
+          colorway: colors(),
+          margin: { l: 50, r: 20, t: 28, b: 40 },
+          xaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          yaxis: { gridcolor: border, zerolinecolor: border, tickfont: { color: muted } },
+          legend: { orientation: 'h', y: -0.18, font: { color: muted } },
+        }, extra || {});
+      }
+      function config() { return { displaylogo: false, responsive: true }; }
+      return { layout, config, colors };
+    })();
+  </script>
+</body>
+</html>
